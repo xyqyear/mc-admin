@@ -74,7 +74,7 @@ Server controls show the maintenance reason and a task link when available. Crea
 
 ## Completion ownership
 
-Task commands invalidate task and operation discovery. The application
+Task commands refresh task queries. The application
 [operation observer](operation-refresh.md) owns business-cache refresh across
 navigation, including partial failures; task/progress panels only present it.
 Feature-owned prune metadata and retained recovery results survive generic task

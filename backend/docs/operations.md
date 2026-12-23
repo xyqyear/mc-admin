@@ -28,9 +28,19 @@ directories are absent and revalidates them before deactivation. Removal drains
 other writers while excluding only its own task identity. See
 [non-snapshot operations](non-snapshot-operations.md) for the task/API inventory.
 
+## Task execution
+
+The task manager accepts a journal record before handing work to a worker.
+`DurableTask` owns execution, pre-start cancellation and rejected submissions.
+It closes the generator and finalizes business history before settlement. The
+manager checks the committed outcome before publishing progress completion.
+Startup loads all active tasks and terminal tasks from the last 30 minutes by
+end time, falling back to creation time. The in-memory limit of 200 terminal
+tasks leaves the durable history and full writer-recovery scans intact.
+
 ## Durable state
 
-Migration `2026092501` creates `operation_journal`. Acceptance commits before a
+`operation_journal` stores durable operations. Acceptance commits before a
 durable operation is returned to its caller. Each record carries an opaque
 operation ID, actor ID, origin and legacy ID, operation kind, captured server
 generation and resource scope, phase, timestamps, terminal outcome, data-change
@@ -216,8 +226,9 @@ global and per-server blocks, generation reuse, actual cache confinement and
 configuration-source equality. `test_single_writer.py` exercises concurrent
 installations, an owned child process killed while holding leases, and cancelled
 acquisition. `test_api.py` uses actual cookie authentication and CSRF middleware
-to verify history visibility and owner-only resolution. Migration tests preserve
-historical rows, compare fresh journal metadata and refuse unsafe downgrade.
+to verify history visibility and owner-only resolution. `test_task_retention.py`
+checks that restart retains long-running and newly completed tasks and that
+older results remain available by ID.
 `tests/configuration/` checks staged file ownership, cancellation during filesystem
 work, source-commit failure and validation-only interruption. See
 [configuration application](configuration.md) for the phase order and external

@@ -63,7 +63,6 @@ export function useSnapshotOperation(scope: SnapshotScope | null, options: {
     try {
       setAccepted(await request())
       void client.invalidateQueries({ queryKey: taskQueryKeys.all })
-      void client.invalidateQueries({ queryKey: queryKeys.operations.all })
       void client.invalidateQueries({ queryKey: queryKeys.snapshots.all })
     } catch (failure) {
       submittingRef.current = false

@@ -1,68 +1,59 @@
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 from alembic.script import ScriptDirectory
-from sqlalchemy import create_engine, text
+from alembic.util.exc import CommandError
 
 from app.db import migrations
-from tests.migrations.helpers import (
-    create_unversioned_server_database,
-    has_table,
-    run_alembic,
-    set_database_url,
-    version,
-)
+from app.db.metadata import Base
 
 
-def current_head_revision() -> str:
-    head_revision = ScriptDirectory.from_config(
-        migrations._alembic_config()
-    ).get_current_head()
-    assert head_revision is not None
-    return head_revision
+@pytest.fixture
+def database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "app.sqlite3"
+    monkeypatch.setattr(migrations.get_settings(), "database_url", f"sqlite+aiosqlite:///{path}")
+    return path
 
 
-async def test_empty_database_is_created_and_stamped(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    db_path = tmp_path / "empty.sqlite3"
-    set_database_url(monkeypatch, db_path)
+async def test_create_and_restart_preserves_history_and_chat_cursor(database: Path) -> None:
+    await migrations.ensure_database_schema()
+    head = ScriptDirectory.from_config(migrations._alembic_config()).get_current_head()
+    with closing(sqlite3.connect(database)) as db, db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (head,)
+        tables = db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        assert set(Base.metadata.tables) <= {row[0] for row in tables}
+        db.execute(
+            "INSERT INTO player_chat_message "
+            "(message_id, player_db_id, server_db_id, message_text, sent_at) "
+            "VALUES (37, 1, 1, 'retained chat', CURRENT_TIMESTAMP)"
+        )
 
     await migrations.ensure_database_schema()
+    with closing(sqlite3.connect(database)) as db, db:
+        assert db.execute("SELECT message_id, message_text FROM player_chat_message").fetchall() == [
+            (37, "retained chat")
+        ]
+        db.execute("DELETE FROM player_chat_message")
+        cursor = db.execute(
+            "INSERT INTO player_chat_message (player_db_id, server_db_id, message_text, sent_at) "
+            "VALUES (1, 1, 'next', CURRENT_TIMESTAMP)"
+        )
+        assert cursor.lastrowid is not None and cursor.lastrowid > 37
 
-    assert version(db_path) == current_head_revision()
-    assert has_table(db_path, "server")
-    assert has_table(db_path, "restoration")
 
+@pytest.mark.parametrize("revision", [None, "2026100700"])
+async def test_unsupported_database_is_left_intact(database: Path, revision: str | None) -> None:
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("CREATE TABLE server AS SELECT 'existing' AS name")
+        if revision:
+            db.execute("CREATE TABLE alembic_version (version_num TEXT PRIMARY KEY)")
+            db.execute("INSERT INTO alembic_version VALUES (?)", (revision,))
+        original = list(db.iterdump())
 
-async def test_existing_unversioned_database_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    db_path = tmp_path / "unversioned.sqlite3"
-    set_database_url(monkeypatch, db_path)
-
-    create_unversioned_server_database(db_path)
-
-    with pytest.raises(RuntimeError, match="not managed by Alembic"):
+    with pytest.raises(CommandError if revision else RuntimeError):
         await migrations.ensure_database_schema()
 
-
-async def test_startup_upgrades_chat_allocation_from_previous_head(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    db_path = tmp_path / "previous-head.sqlite3"
-    set_database_url(monkeypatch, db_path)
-    run_alembic(db_path, "upgrade", "2026060500")
-    engine = create_engine(f"sqlite:///{db_path}")
-    try:
-        with engine.begin() as connection:
-            connection.execute(text("INSERT INTO player_chat_message VALUES (37, 1, 1, 'retained chat', '2026-09-07 00:00:00')"))
-        await migrations.ensure_database_schema()
-        assert version(db_path) == current_head_revision()
-        with engine.begin() as connection:
-            assert connection.execute(text("SELECT message_text FROM player_chat_message WHERE message_id=37")).scalar_one() == "retained chat"
-            connection.execute(text("DELETE FROM player_chat_message"))
-            message_id = connection.execute(text("INSERT INTO player_chat_message (player_db_id, server_db_id, message_text, sent_at) VALUES (1, 1, 'new chat', '2026-09-07 00:00:01') RETURNING message_id")).scalar_one()
-            assert message_id > 37
-    finally:
-        engine.dispose()
+    with closing(sqlite3.connect(database)) as db:
+        assert list(db.iterdump()) == original

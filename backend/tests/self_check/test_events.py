@@ -15,7 +15,7 @@ async def test_event_trigger_skips_when_config_is_unavailable(database, isolated
         def self_check(self):
             raise RuntimeError("ConfigManager not initialized")
 
-    monkeypatch.setattr(isolated_runtime, "_dynamic_configuration", UnavailableConfig())
+    monkeypatch.setitem(vars(isolated_runtime), "dynamic_configuration", UnavailableConfig())
     schedule_self_check_event(SERVER_CREATED_TRIGGER, requested_by_user_id=1)
 
     assert not isolated_runtime._background

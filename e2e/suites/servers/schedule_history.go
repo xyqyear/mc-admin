@@ -12,7 +12,7 @@ import (
 	"mc-admin/e2e/internal/platform"
 )
 
-func scheduleMigration(ctx context.Context, t *engine.Scope) error {
+func restartScheduleHistory(ctx context.Context, t *engine.Scope) error {
 	c, err := fixtures.Session(ctx, t, "owner")
 	if err != nil {
 		return err
@@ -37,16 +37,13 @@ func scheduleMigration(ctx context.Context, t *engine.Scope) error {
 	if _, err = b.Docker.Run(ctx, "stop", "--time", "10", b.Name); err != nil {
 		return err
 	}
-	if _, err = fixtures.DeploymentCommand(ctx, t.Env, "schedule-downgrade", "alembic", "-c", "/app/alembic.ini", "downgrade", "2026092501"); err != nil {
-		return err
-	}
 	const seed = `import datetime,json,sqlite3,sys
 db=sqlite3.connect('/data/db.sqlite3')
 first,second=sys.argv[1:]
 for job_id,server,name,status in [('legacy-duplicate-a',first,'restart-'+first,'ACTIVE'),('legacy-duplicate-b',first,'restart-'+first,'PAUSED'),('legacy-exact',second,'restart-'+second,'ACTIVE'),('legacy-independent',first,'independent restart','ACTIVE')]:
  created=db.execute("SELECT created_at FROM server WHERE server_id=? AND status='ACTIVE'",(server,)).fetchone()[0]
  stamp=(datetime.datetime.fromisoformat(created)+datetime.timedelta(seconds=-1 if job_id=='legacy-exact' else 1)).isoformat()
- db.execute('INSERT INTO cronjob (cronjob_id,identifier,name,cron,second,params_json,execution_count,is_system,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',(job_id,'restart_server',name,'0 6 1 1 *','0',json.dumps({'server_id':server}),1,False,status,stamp,stamp))
+ db.execute('INSERT INTO cronjob (cronjob_id,identifier,name,cron,second,params_json,execution_count,is_system,status,created_at,updated_at,managed_purpose) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',(job_id,'restart_server',name,'0 6 1 1 *','0',json.dumps({'server_id':server}),1,False,status,stamp,stamp,None if job_id=='legacy-independent' else 'restart'))
  db.execute('INSERT INTO cronjob_execution (cronjob_id,execution_id,started_at,ended_at,duration_ms,status,messages_json) VALUES (?,?,?,?,?,?,?)',(job_id,job_id+'-history',stamp,stamp,0,'COMPLETED','["retained legacy execution"]'))
 db.commit()
 db.close()
@@ -80,11 +77,11 @@ db.close()
 				registration = "inactive"
 			}
 			if job.ID != sample.id || job.Name != name || job.Identifier != "restart_server" || job.Params.ServerID != sample.target || job.Status != sample.status || job.Cron != "0 6 1 1 *" || job.Count != 1 || job.Registration != registration || job.RegistrationError != nil {
-				return fmt.Errorf("migration rewrote a retained plan or prevented valid registration: %+v", job)
+				return fmt.Errorf("restart rewrote a retained plan or prevented valid registration: %+v", job)
 			}
 			if sample.managed {
 				if job.Purpose == nil || *job.Purpose != "restart" {
-					return fmt.Errorf("migration discarded managed purpose: %+v", job)
+					return fmt.Errorf("restart discarded managed purpose: %+v", job)
 				}
 			} else if job.Purpose != nil {
 				return fmt.Errorf("independent historical task became managed: %+v", job)
@@ -203,7 +200,7 @@ func checkLegacyScheduleHistory(ctx context.Context, c *api.Client, id string) e
 		return err
 	}
 	if len(rows) != 1 || rows[0].ID != id+"-history" || rows[0].Status != "completed" || rows[0].Ended == nil || rows[0].Duration == nil || *rows[0].Duration != 0 || !slices.Equal(rows[0].Messages, []string{"retained legacy execution"}) {
-		return fmt.Errorf("migration or management changed historical execution identity or outcome: %+v", rows)
+		return fmt.Errorf("restart or management changed historical execution identity or outcome: %+v", rows)
 	}
 	return nil
 }

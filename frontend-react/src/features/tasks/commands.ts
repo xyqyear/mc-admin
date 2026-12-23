@@ -21,7 +21,6 @@ export async function waitForTaskResult<T>(
   let cleanup: (() => void) | undefined
   const release = retainTaskStream(client)
   void client.invalidateQueries({ queryKey: taskQueryKeys.all })
-  void client.invalidateQueries({ queryKey: queryKeys.operations.all })
   void client.invalidateQueries({ queryKey: queryKeys.monitoring.all })
   try {
     return await new Promise<T>((resolve, reject) => {
@@ -71,7 +70,6 @@ export async function waitForTaskResult<T>(
     window.removeEventListener(AUTH_EXPIRED_EVENT, abort)
     toast.dismiss(warningId)
     void client.invalidateQueries({ queryKey: taskQueryKeys.all })
-    void client.invalidateQueries({ queryKey: queryKeys.operations.all })
     void client.invalidateQueries({ queryKey: queryKeys.monitoring.all })
   }
 }
@@ -80,7 +78,6 @@ export const useCancelTask = () => {
   return useMutation({
     mutationFn: taskApi.cancelTask,
     onError: (error: Error) => toast.error(`取消任务失败：${error.message}`),
-    onSettled: () => { void queryClient.invalidateQueries({ queryKey: queryKeys.operations.all }) },
     onSuccess: () => {
       toast.info('已请求取消任务，正在等待执行结束')
       queryClient.invalidateQueries({ queryKey: taskQueryKeys.all })

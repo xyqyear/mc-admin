@@ -118,10 +118,7 @@ async def _plan_paths(
     include_mcc: bool,
     include_missing: bool = False,
     allow_missing_dimension: bool = False,
-    world_roots: list[str] | None = None,
 ) -> list[Path]:
-    if selection.type is RestorationType.WORLD and world_roots is not None:
-        return [await confined_history_path(data_path, value) for value in world_roots]
     roots = [] if allow_missing_dimension else await discover_world_roots(data_path)
 
     if selection.type is RestorationType.WORLD:
@@ -180,10 +177,10 @@ async def resource_scopes(data_path: Path, paths: list[Path]) -> list[Path]:
 
 async def resolve_paths(
     data_path: Path, selection: RestorationSelection, *, include_mcc: bool, include_missing: bool = False,
-    allow_missing_dimension: bool = False, world_roots: list[str] | None = None,
+    allow_missing_dimension: bool = False,
 ) -> list[Path]:
     paths = await _plan_paths(data_path, selection, include_mcc=include_mcc, include_missing=include_missing,
-                              allow_missing_dimension=allow_missing_dimension, world_roots=world_roots)
+                              allow_missing_dimension=allow_missing_dimension)
     await resource_scopes(data_path, paths)
     return paths
 

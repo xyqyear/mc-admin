@@ -1,4 +1,4 @@
-from typing import Annotated, Any, ClassVar
+from typing import Annotated, ClassVar
 
 from pydantic import ConfigDict, Field, model_validator
 
@@ -191,18 +191,6 @@ class SelfCheckEventTriggerConfig(BaseConfigSchema):
 
 class SelfCheckConfig(BaseConfigSchema):
     model_config = ConfigDict(title="系统自检配置")
-
-    @model_validator(mode="before")
-    @classmethod
-    def _migrate_backup_mod_ids(cls, values: Any) -> Any:
-        if not isinstance(values, dict):
-            return values
-
-        migrated = dict(values)
-        legacy_patterns = migrated.pop("backup_mod_name_patterns", None)
-        if "backup_mod_ids" not in migrated and legacy_patterns:
-            migrated["backup_mod_ids"] = default_backup_mod_ids()
-        return migrated
 
     checks: Annotated[
         SelfCheckEnabledChecksConfig,

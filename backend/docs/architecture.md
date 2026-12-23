@@ -23,7 +23,6 @@ public APIs and operation changes; E2E observes an independently deployed image.
 app/
 ├── main.py                # create_app factory, compatibility entrypoints and mounted API
 ├── runtime.py             # per-application resources and ordered startup/shutdown
-├── runtime_factories.py   # explicit construction of actual owned resources
 ├── runtime_resources.py   # required context binding and tracked background work
 ├── runtime_http.py        # HTTP/WS/SSE runtime binding and request draining
 ├── runtime_logging.py     # application-owned log handlers

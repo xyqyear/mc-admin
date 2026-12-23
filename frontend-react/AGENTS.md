@@ -37,7 +37,7 @@ See [testing](docs/testing.md) and [browser verification](docs/browser-tests.md)
 - Use public feature entries declared in `scripts/import-boundaries.mjs`. Do not import cross-feature private controllers or create a universal implementation barrel. Share query-option factories instead of copying polling/retry policy.
 - Backend state, including tasks and player profiles, belongs to TanStack Query. Zustand/local state owns browser-only state. Do not add a second mirror of server data.
 - Use `queryKeys.*` or the tasks feature's `taskQueryKeys`; reads and invalidations share the same factory path. Prefer stable-prefix `invalidateQueries`; reserve `refetchQueries` for explicit user refresh.
-- Feature commands wake operation discovery at acceptance/settlement. Application-level observation owns independent-task terminal business refresh, including failures and off-page completion. Progress dialogs must not become the owner of that refresh.
+- Feature commands refresh task queries or directly changed synchronous resources. Application-level observation owns independent-task terminal business refresh, including failures and off-page completion. Progress dialogs must not become the owner of that refresh.
 - Read errors, 202 acceptance and 100% progress do not unlock work that requires confirmed completion. Detaching an observer does not cancel a backend task.
 - Configuration writes use the accepted `expected_version`. A conflict preserves authored drafts and requires comparison plus explicit baseline acceptance; never silently adopt a 409's `current_version`.
 - API consumers use normalized `ApiError`, not Axios response internals. A refresh announcing success must inspect its result or use `refetch({ throwOnError: true })`.

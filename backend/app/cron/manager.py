@@ -6,22 +6,18 @@ import secrets
 from datetime import UTC, datetime
 
 from apscheduler.triggers.cron import CronTrigger
-from fastapi import HTTPException
 
 from app.cron.models import CronJobStatus, ExecutionStatus
 
-from ..config import get_settings
 from ..db.database import get_async_session
 from ..dynamic_config.schemas import BaseConfigSchema
 from ..errors import log_safe_error
 from ..logger import get_logger
 from ..operations.context import bind_execution, record_phase
-from ..operations.coordinator import ResourceClaim, ResourceKind
 from ..operations.execution import operation_scope
 from ..operations.finalization import finalize
 from ..operations.journal_types import TERMINAL_STATES, OperationState
 from ..runtime_resources import current_runtime
-from ..servers.references import resolve_server_ref
 from . import crud
 from .errors import CronConflict, CronError, CronNotFound, cron_error_message
 from .models import CronJob
@@ -480,22 +476,17 @@ class CronManager:
                     context.skip("定时任务配置已变更，跳过旧调度")
                     return
             server_id = getattr(params, "server_id", None)
-            if identifier == "restart_server" and server_id:
-                try:
-                    async with get_async_session() as session:
-                        await resolve_server_ref(session, server_id, servers_root=get_settings().server_path)
-                except HTTPException as error:
-                    if error.status_code in (404, 409):
-                        context.skip("目标服务器未登记或项目已缺失，跳过本次重启")
-                        return
-                    raise
             server_ids = [server_id] if server_id else []
             claims = None
-            if identifier == "backup" and not server_ids:
-                from ..minecraft import get_docker_mc_manager
+            if identifier == "restart_server" and server_id:
+                from .jobs.restart import restart_target_available
 
-                server_ids = [instance.get_name() for instance in await get_docker_mc_manager().get_all_instances()]
-                claims = [ResourceClaim(ResourceKind.FILES)]
+                if not await restart_target_available(context, server_id):
+                    return
+            elif identifier == "backup" and not server_id:
+                from .jobs.backup import global_backup_resources
+
+                server_ids, claims = await global_backup_resources()
             async with operation_scope(
                 f"cron_{identifier}", server_ids, origin="cron", legacy_id=execution_id, claims=claims,
             ) as operation:

@@ -2,7 +2,6 @@ import json
 from typing import Any
 
 from fastapi import HTTPException
-from pydantic import ValidationError
 from sqlalchemy import and_, exists, func, or_, select
 
 from ..operations.journal_types import OperationState
@@ -16,19 +15,19 @@ from .api_models import (
 )
 from .restoration_models import Restoration, RestorationStatus
 from .restoration_store import (
+    READ_ONLY_HISTORY,
     SessionFactory,
+    recorded_scope,
     restoration_binding_issue,
     restoration_status,
 )
-from .scopes import SnapshotScope, scope_adapter
+from .scopes import SnapshotScope
 from .service import SnapshotService
 
 
 def _scope(row: Restoration) -> SnapshotScope | None:
-    try:
-        return scope_adapter.validate_python(json.loads(row.scope_json or "{}")["scope"])
-    except (KeyError, ValueError, ValidationError):
-        return None
+    saved = recorded_scope(row)
+    return saved.scope if saved else None
 
 
 def _query(
@@ -170,7 +169,8 @@ class RestorationQueries:
                 if operation
                 else row.status
             )
-            scope = _scope(row)
+            saved = recorded_scope(row)
+            scope = saved.scope if saved else None
             source_exists = row.source_snapshot_id in snapshots
             safety_exists = (
                 row.safety_snapshot_id is not None
@@ -189,11 +189,12 @@ class RestorationQueries:
                 not operation.writers_stopped or operation.blocked_reason
             ):
                 reason = "请先在操作历史中完成写入和恢复状态核对"
+            elif not saved or not saved.supports_rollback:
+                reason = READ_ONLY_HISTORY
             elif not safety_exists:
                 reason = "安全快照不存在，可能已按保留策略删除"
             elif (
-                scope is None
-                or binding_issue
+                binding_issue
                 or any(
                     target.get("generation") is None
                     or servers.get(target["server_id"]) != target["generation"]

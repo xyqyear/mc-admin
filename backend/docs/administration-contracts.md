@@ -44,7 +44,7 @@ All paths below are relative to `/api`; the fixture includes individual methods 
 | Selectively restore and roll back worlds | World/dimension/region/chunk scopes, sidecars, preview expiry and retained safety references remain. History binds to the original server generation and can restore a missing range and undo that rollback. Empty snapshot selections remove only selected content, respecting ignores. Closing task observation leaves recovery running; explicit cancellation finalizes history and releases leases only after writers stop. Cancellation before a completed safety snapshot/history does not promise rollback, and unconfirmed writers retain recovery blocking. Restart marks interrupted history. | `tests/world/`, `tests/snapshots/test_empty_restore.py`; `e2e/suites/world/restore.go`, `restore_generation.go`, `maintenance.go` |
 | Render maps, inspect claims/player positions, prune chunks | Dimension/layout support, cache/geometry contracts, safe reads and stopped-state pruning remain. Prune and restore cannot overlap startup/rebuild/restart; actual map writers own cache/file resources. Expired, changed or consumed prune previews cannot authorize another apply, and active readers/applies retain their preview artifacts. | `tests/mcmap/`, `tests/ftb_claims/`, `tests/player_locations/`, `tests/world/test_prune_validity.py`; `e2e/suites/world/` |
 | Configure server restart plans and custom cron | Server-managed plan lookup uses exact ownership. Prefix-related servers and independently named cron jobs cannot be read or changed accidentally. Managed plans target exact logical names; deterministic selection preserves other retained plans. Each execution revalidates its captured instance. See [cron](cron.md#server-managed-restart-plans). | `tests/cron/`, `tests/servers/test_restart_schedule_identity.py`; `e2e/suites/minecraft/schedule.go`, `cron/` |
-| Observe players and history | Identity resolution, filtering, chat/achievement cursors and post-commit events remain. Concurrent repeated joins yield one open session; repeated leaves preserve the first recorded end time and duration. | `tests/players/`, `tests/migrations/`; `e2e/suites/players/` |
+| Observe players and history | Identity resolution, filtering, chat/achievement cursors and post-commit events remain. Concurrent repeated joins yield one open session; repeated leaves preserve the first recorded end time and duration. | `tests/players/`, `tests/test_startup_migrations.py`; `e2e/suites/players/` |
 | Use console, RCON and external events | WebSocket connection/disconnection, console IO, RCON validation, in-game messaging and SSE envelope/cursor behavior remain. Streams are not replaced with background task polling. | `tests/events/`, `tests/servers/test_bot_integration_routes.py`, `tests/test_websocket_console.py`; `e2e/suites/minecraft/`, `players/`, `auth/` |
 | Inspect health/resources, reconcile DNS/router | Health categories, failure isolation, runtime dynamic settings and DNS provider reconciliation/deletion policies remain. DNS cases use owned test domains; complete qualification includes Huawei, while DNSPod requires explicit selection. See [DNS qualification](../../e2e/suites/dns/README.md). | `tests/self_check/`, `tests/dns/`, `tests/test_monitoring.py`; `e2e/suites/selfcheck/`, `system/`, `dns/` |
 
@@ -73,16 +73,11 @@ and shutdown; the durable operation journal records ownership and recovery
 evidence. Configuration, file/archive/snapshot and world application services
 declare their resource scopes. This does not provide multi-worker deployment.
 
-Schema migration runs before DB consumers start. The supported release fixture
-is generated from the actual `v5.3.0` source and contains synthetic data, never
-user exports. Duplicate open player sessions block the uniqueness migration
-before DDL; the [offline preflight/repair process](database-schema.md#unique-open-player-sessions)
-requires an explicit database path and reviewed report, preserves session IDs,
-and writes durable repair evidence. Startup reconciles interrupted ownership
-before producers and writes. Server generations bind restoration history and captured executions; managed
-restart plans retain their logical-name target. Uncertain historical restoration
-ownership is retained without reassignment. Downgrade guards preserve unresolved operation evidence and
-identity protection; schema rollback never automatically undoes user data edits.
+[Database startup](database-migrations.md) supports v7.2.0 and later revisions
+in the active graph. Recovery reconciles interrupted operations before producers
+start. Restoration history retains its original generation. Managed restart
+plans resolve their logical name at execution. Application rollback requires
+a compatible schema and preserved recovery evidence.
 
 Binary versions, synthetic fixtures and workload commands are documented in `testing.md`. Baseline timings are measurements tied to their environment, not arbitrary performance pass/fail thresholds.
 

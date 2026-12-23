@@ -149,16 +149,10 @@ uncertain results retain the detailed membership scan. Parent exit alone cannot
 prove descendant termination. Actual signals still use verified pidfds, and the
 persisted process identity format is unchanged.
 
-Downgrade of `2026092501` refuses to drop the journal while protected records
-remain. Rehearse migration and rollback using a disposable database copy and
-retain recovery evidence before changing a deployed schema. Once only ordinary
-terminal history remains, downgrade drops the journal and its history; it does
-not modify server, player or snapshot data. Application rollback requires a
-version verified against the retained schema and ownership semantics; preserving
-an older API does not make arbitrary older application binaries safe to run.
-Schedule and restoration evidence have additional revision-specific downgrade
-guards, including the current name-based schedule model. See the
-[schema reference](database-schema.md) before choosing a rollback target.
+Keep the journal and its recovery evidence when changing application versions.
+Use a build compatible with the retained [database schema](database-schema.md).
+A checkpoint restore also requires the corresponding managed files and backup
+repository. Preserve later changes separately before restoring.
 
 ## Verification
 

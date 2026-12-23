@@ -32,10 +32,10 @@ from app.operations.context import OperationExecution, bind_execution, current_e
 from app.operations.journal import OperationJournal
 from app.operations.journal_types import ProcessIdentity
 from app.operations.single_writer import SingleWriterGuard
-from app.runtime import UNINITIALIZED, Runtime, RuntimeHooks
+from app.runtime import Runtime, RuntimeHooks
 from app.runtime_resources import current_runtime, spawn_background
 from app.snapshots.preview_sessions import PreviewSessionManager
-from tests.support.runtime import patch_runtime_resource, replace_runtime_resource
+from tests.support.runtime import replace_runtime_resource
 
 
 def make_runtime(tmp_path: Path, name: str, *, hooks: RuntimeHooks | None = None, **overrides) -> Runtime:
@@ -49,7 +49,7 @@ def make_runtime(tmp_path: Path, name: str, *, hooks: RuntimeHooks | None = None
         jwt=JWTSettings(secret_key=f"{name}-synthetic-jwt-secret-{'x' * 32}"), restic=None,
     ), hooks=hooks)
     for resource_name, resource in overrides.items():
-        setattr(runtime, f"_{resource_name}", resource)
+        replace_runtime_resource(runtime, resource_name, resource)
     return runtime
 
 
@@ -490,72 +490,13 @@ async def test_runtime_access_without_binding_cannot_create_an_implicit_applicat
         context.run(get_settings)
 
 
-async def test_optional_lazy_resources_cache_disabled_none(tmp_path, monkeypatch):
+async def test_disabled_snapshots_and_shutdown_leave_optional_services_unused(tmp_path):
     runtime = make_runtime(tmp_path, "disabled-snapshots")
-    calls = []
-
-    def disabled_snapshots(owner) -> None:
-        assert current_runtime() is owner
-        calls.append(owner)
-
-    monkeypatch.setattr("app.runtime_factories.create_snapshot_service", disabled_snapshots)
-    assert runtime._snapshot_service is UNINITIALIZED
     try:
-        assert runtime.snapshot_service is None
         assert runtime.snapshot_service is None
         assert runtime.snapshot_commands is None
         assert runtime.snapshot_previews is None
-        assert calls == [runtime]
     finally:
         await runtime.close()
-
-
-async def test_close_does_not_construct_unvisited_resources(tmp_path, monkeypatch):
-    from app import runtime_factories
-
-    runtime = make_runtime(tmp_path, "unused-resources")
-    attempted = []
-
-    def unvisited_factory(owner):
-        attempted.append(owner)
-        raise AssertionError("Shutdown constructed an unvisited resource")
-
-    for name in (
-        "create_database", "create_config_manager", "create_dynamic_configuration",
-        "create_app_logger", "create_audit_logger", "create_event_bus",
-        "create_login_code_manager", "create_dns_manager", "create_mcmap_manager",
-        "create_snapshot_service", "create_snapshot_previews", "create_chunk_prune_service",
-        "create_task_manager", "create_heartbeat_manager", "create_log_monitor",
-        "create_player_syncer", "create_cron_manager", "create_server_write_admission",
-        "create_docker_commands",
-    ):
-        monkeypatch.setattr(runtime_factories, name, unvisited_factory)
-    await runtime.close()
+    assert not (tmp_path / "disabled-snapshots" / "app.sqlite3").exists()
     assert runtime.closed
-    assert attempted == []
-
-
-async def test_database_engine_and_session_overrides_restore_independent_lazy_fields(tmp_path):
-    first, second = make_runtime(tmp_path, "database-owner"), make_runtime(tmp_path, "foreign-fixture")
-    owner_database = first.database
-    try:
-        assert first._database_engine is UNINITIALIZED
-        assert first._session_factory is UNINITIALIZED
-        with first.bind():
-            with patch_runtime_resource("database_engine", second.database.engine):
-                assert first.database_engine is second.database.engine
-                assert first.session_factory is owner_database.session_factory
-                assert first.database is owner_database
-                with patch_runtime_resource("session_factory", second.database.session_factory):
-                    assert first.session_factory is second.database.session_factory
-                    assert first.database_engine is second.database.engine
-                    assert first.database is owner_database
-                assert first.session_factory is owner_database.session_factory
-            assert first._database_engine is UNINITIALIZED
-            assert first.database_engine is owner_database.engine
-        with first.bind(), patch_runtime_resource("audit_logger", None):
-            assert first.audit_logger is None
-        assert first._audit_logger is UNINITIALIZED
-    finally:
-        await first.close()
-        await second.close()

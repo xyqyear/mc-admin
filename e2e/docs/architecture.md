@@ -116,9 +116,9 @@ partial-application case starts the owned server container with a harmless sleep
 executable, then submits an invalid executable through the public configuration
 API. This produces a real Docker startup failure after configuration writes
 without depending on game downloads or adding a backend fault-injection hook.
-Legacy schedule cases stop their deployment, downgrade with shipped Alembic,
-and insert representative rows using standard SQLite; assertions use public
-schedule and execution-history APIs after normal startup.
+Schedule, session and snapshot history scenarios stop their owned deployment
+before seeding SQLite rows in the current schema. They restart normally and
+verify retained identities, permissions and results through public APIs.
 
 Each environment captures `/api/openapi.json` from the mounted API application. `coverage` applies its server path prefix and adds the three WebSocket routes, then matches only case traces against operations. Passed 2xx/101 observations, 4xx rejection assertions and failed-case observations remain separate. Reports check immutable image/schema/catalog compatibility, scheduling configuration and seed identity, and complete, duplicate-free selected case/shard results. CI's `ci-audit` also validates the independently required current profile and immutable plan, so a partial selected report cannot satisfy complete CI coverage. Legacy reports without scheduling metadata remain readable but cannot be combined with weighted-plan reports. Route visitation is an inventory check, not behavioral coverage or proof of every input combination; the feature mapping describes actual assertions.
 

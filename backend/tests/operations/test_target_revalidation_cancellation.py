@@ -31,7 +31,6 @@ from app.operations.journal_types import OperationState
 from app.runtime_resources import current_runtime
 from app.servers.models import Server
 from app.servers.references import resolve_server_ref
-from tests.support.runtime import set_runtime_resource
 
 
 @pytest.fixture
@@ -43,7 +42,7 @@ async def revalidation_database(tmp_path, monkeypatch) -> AsyncGenerator[AsyncEn
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
-    set_runtime_resource(monkeypatch, "session_factory", sessions)
+    monkeypatch.setattr(current_runtime().database, "session_factory", sessions)
     project = current_runtime().settings.server_path / "survival"
     (project / "data").mkdir(parents=True)
     (project / "compose.yml").write_text("services: {}\n")
@@ -207,7 +206,7 @@ async def test_target_session_close_settles_before_cancellation_and_lease_releas
                 raise OSError("synthetic target session close failure")
 
     sessions = async_sessionmaker(revalidation_database, class_=SlowClose, expire_on_commit=False)
-    set_runtime_resource(monkeypatch, "session_factory", sessions)
+    monkeypatch.setattr(current_runtime().database, "session_factory", sessions)
 
     async def operation():
         nonlocal executed
@@ -265,7 +264,7 @@ async def test_already_cancelled_revalidation_does_not_open_a_session(revalidati
         opened = True
         raise AssertionError("cancelled revalidation opened a session")
 
-    set_runtime_resource(monkeypatch, "session_factory", forbidden_session)
+    monkeypatch.setattr(current_runtime().database, "session_factory", forbidden_session)
     with bind_execution(execution), anyio.CancelScope() as scope:
         scope.cancel()
         await revalidate_targets()
@@ -285,7 +284,7 @@ async def test_failed_revalidation_preserves_conflict_and_closes_session(revalid
             await super().close()
             closed = True
 
-    set_runtime_resource(monkeypatch, "session_factory", async_sessionmaker(revalidation_database, class_=ObservedClose, expire_on_commit=False))
+    monkeypatch.setattr(current_runtime().database, "session_factory", async_sessionmaker(revalidation_database, class_=ObservedClose, expire_on_commit=False))
     with bind_execution(execution), pytest.raises(HTTPException) as failure:
         await revalidate_targets()
     assert failure.value.status_code == 409

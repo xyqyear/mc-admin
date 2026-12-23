@@ -12,8 +12,8 @@
 | [administration-contracts.md](administration-contracts.md) | 管理接口的兼容边界与回归归属 |
 | [testing.md](testing.md) | 定向测试、fixture 与能力隔离 |
 | [test-planning.md](test-planning.md) | 后端 CI 分片、耗时和覆盖审计 |
-| [database-migrations.md](database-migrations.md) | 迁移操作、修复与验证 |
-| [database-schema.md](database-schema.md) | schema revision、数据含义与降级保护 |
+| [database-migrations.md](database-migrations.md) | 启动基线、迁移操作与验证 |
+| [database-schema.md](database-schema.md) | 数据库约束、数据含义与恢复边界 |
 
 ## 执行、配置与服务器
 

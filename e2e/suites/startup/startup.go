@@ -13,12 +13,10 @@ import (
 	"mc-admin/e2e/internal/fixtures"
 )
 
-const baselineRevision = "f2ee81a56fee"
-
 func Cases(recipes fixtures.Recipes) []engine.Case {
 	return []engine.Case{
 		{ID: "startup.empty-database-bootstrap", Suite: "startup", Tags: []string{"regression"}, Recipe: recipes.Base, Isolation: engine.Fresh, Timeout: time.Minute, Run: emptyDatabase},
-		{ID: "startup.versioned-database-upgrade", Suite: "startup", Tags: []string{"regression"}, Recipe: recipes.Server, Isolation: engine.Fresh, Timeout: 2 * time.Minute, Run: versionedUpgrade},
+		{ID: "startup.versioned-database-restart", Suite: "startup", Tags: []string{"regression"}, Recipe: recipes.Server, Isolation: engine.Fresh, Timeout: 2 * time.Minute, Run: versionedRestart},
 		{ID: "startup.unknown-revision-refused", Suite: "startup", Tags: []string{"regression"}, Recipe: recipes.Base, Isolation: engine.Fresh, Timeout: time.Minute, Run: unknownRevision},
 		{ID: "startup.unversioned-schema-refused", Suite: "startup", Tags: []string{"regression"}, Recipe: recipes.Base, Isolation: engine.Fresh, Timeout: time.Minute, Run: unversionedSchema},
 	}
@@ -88,7 +86,7 @@ func emptyDatabase(ctx context.Context, t *engine.Scope) error {
 	})
 }
 
-func versionedUpgrade(ctx context.Context, t *engine.Scope) error {
+func versionedRestart(ctx context.Context, t *engine.Scope) error {
 	c, err := fixtures.Session(ctx, t, "owner")
 	if err != nil {
 		return err
@@ -102,33 +100,19 @@ func versionedUpgrade(ctx context.Context, t *engine.Scope) error {
 	if err = c.JSON(ctx, "GET", "/api/settings/world", nil, &config, 200); err != nil {
 		return err
 	}
-	config["dimension_labels"] = map[string]any{".": "migration preserved world"}
+	config["dimension_labels"] = map[string]any{".": "persisted world"}
 	if err = c.JSON(ctx, "PUT", "/api/settings/world", config, nil, 200); err != nil {
 		return err
 	}
-	if err = t.Step("stop deployment and prepare the supported versioned baseline using shipped Alembic", func() error {
+	if err = t.Step("stop deployment after saving API data", func() error {
 		if _, err := backend.Docker.Run(ctx, "stop", "--time", "10", backend.Name); err != nil {
 			return err
-		}
-		if _, err := alembic(ctx, t, "downgrade", "downgrade", baselineRevision); err != nil {
-			return err
-		}
-		output, err := alembic(ctx, t, "baseline", "current")
-		if err != nil {
-			return err
-		}
-		current, err := revision(output)
-		if err != nil {
-			return err
-		}
-		if current != baselineRevision {
-			return fmt.Errorf("downgrade did not produce requested baseline: %s", current)
 		}
 		return nil
 	}); err != nil {
 		return err
 	}
-	return t.Step("normal startup upgrades to shipped head and preserves public API data", func() error {
+	return t.Step("normal startup stays at shipped head and preserves public API data", func() error {
 		if err := backend.Restart(ctx); err != nil {
 			return err
 		}
@@ -142,14 +126,14 @@ func versionedUpgrade(ctx context.Context, t *engine.Scope) error {
 			return err
 		}
 		if !reflect.DeepEqual(beforeUsers, afterUsers) {
-			return fmt.Errorf("startup upgrade altered user records")
+			return fmt.Errorf("restart altered user records")
 		}
 		var persisted map[string]any
 		if err := c.JSON(ctx, "GET", "/api/settings/world", nil, &persisted, 200); err != nil {
 			return err
 		}
 		if !reflect.DeepEqual(config, persisted) {
-			return fmt.Errorf("startup upgrade altered dynamic configuration")
+			return fmt.Errorf("restart altered dynamic configuration")
 		}
 		if err := c.JSON(ctx, "GET", "/api/servers/"+fixtures.ServerOf(t.Env).ID, nil, nil, 200); err != nil {
 			return err
@@ -164,7 +148,7 @@ func versionedUpgrade(ctx context.Context, t *engine.Scope) error {
 }
 
 func unknownRevision(ctx context.Context, t *engine.Scope) error {
-	return refused(ctx, t, "unknown", "UPDATE alembic_version SET version_num = 'e2e_unknown_revision'", "Can't locate revision identified by 'e2e_unknown_revision'")
+	return refused(ctx, t, "unknown", "UPDATE alembic_version SET version_num = '2026100700'", "Can't locate revision identified by '2026100700'")
 }
 
 func unversionedSchema(ctx context.Context, t *engine.Scope) error {

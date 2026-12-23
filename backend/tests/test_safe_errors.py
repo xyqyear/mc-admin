@@ -6,8 +6,8 @@ from httpx2 import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-from app.db.database import get_engine
 from app.errors import SafeErrorMiddleware
+from app.runtime_resources import current_runtime
 
 
 @pytest.mark.parametrize("detail", ["请重试", {"message": "上传位置不匹配", "offset": 123}])
@@ -50,10 +50,11 @@ async def test_unexpected_errors_never_reach_transport_with_credentials(caplog):
 
 async def test_database_parameters_stay_private_even_with_sql_logger_enabled(caplog, capsys):
     secret = "synthetic-provider-key-database"
-    assert get_engine().echo is False
-    assert get_engine().sync_engine.hide_parameters is True
+    engine = current_runtime().database.engine
+    assert engine.echo is False
+    assert engine.sync_engine.hide_parameters is True
     with caplog.at_level(logging.INFO, logger="sqlalchemy.engine"):
-        async with get_engine().connect() as connection:
+        async with engine.connect() as connection:
             assert await connection.scalar(text("SELECT :credential"), {"credential": secret}) == secret
             with pytest.raises(DBAPIError) as error:
                 await connection.execute(text("SELECT nonexistent_function(:credential)"), {"credential": secret})

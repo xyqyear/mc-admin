@@ -3,7 +3,6 @@ import json
 import secrets
 from collections.abc import AsyncGenerator
 from contextlib import ExitStack, aclosing
-from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -14,7 +13,6 @@ from fastapi import HTTPException
 from ..background_tasks import TaskProgress, TaskType
 from ..background_tasks.manager import BackgroundTaskManager
 from ..errors import PublicOperationError, log_safe_error, public_error_message
-from ..files.resources import path_claims
 from ..minecraft import DockerMCManager
 from ..operation_admission import get_server_write_admission
 from ..operations.context import (
@@ -30,12 +28,11 @@ from ..operations.execution import operation_scope, settle_before_release
 from ..operations.finalization import finalize
 from ..operations.journal_types import OperationState, RecoveryReference
 from ..runtime_resources import current_runtime
-from ..servers.references import resolve_server_ref
 from ..utils import async_fs
 from ..world.artifacts import restore_stage
 from ..world.locks import LockHolder, ServerOperationKind, ServerOperationLock
 from ..world.scope_execution import RestoreScopeExecutor
-from ..world.selection import confined_history_path
+from .activity import SnapshotActivity
 from .api_models import SnapshotRestoreSource, SnapshotTargetCheck
 from .application import SnapshotMaintenanceConflict
 from .eligibility import eligible_snapshots
@@ -49,18 +46,17 @@ from .previews import SnapshotPreviews, get_snapshot_previews
 from .restic import BackupProgressCallback
 from .restoration_models import RestorationStatus, RestorationType
 from .restoration_store import (
+    READ_ONLY_HISTORY,
     RestorationStore,
     SessionFactory,
-    require_restoration_owner,
+    recorded_scope,
     restoration_status,
 )
 from .scopes import (
     GlobalScope,
-    ResolvedScope,
     SnapshotScope,
     WorldScope,
     resolve_scope,
-    scope_adapter,
 )
 from .service import SnapshotService
 
@@ -87,7 +83,7 @@ class SnapshotCommands:
         self._files = FileRestoreAdapter(manager, lock)
         self._world = RestoreScopeExecutor(snapshots)
         self._planner = SnapshotPlanner(snapshots, self._files, sessions, root)
-        self._active: dict[str, ResolvedScope] = {}
+        self._activity = SnapshotActivity("快照或恢复任务尚未结束，请等待完成后再删除服务器")
 
     async def check_world_target(self, scope: WorldScope) -> SnapshotTargetCheck:
         await resolve_scope(
@@ -96,28 +92,7 @@ class SnapshotCommands:
         return SnapshotTargetCheck(allowed=True)
 
     def require_deletable(self, server_id: str) -> None:
-        for task_id, resolved in self._active.items():
-            if isinstance(resolved.scope, GlobalScope) or any(
-                ref.server_id == server_id for ref in resolved.servers
-            ):
-                raise HTTPException(
-                    status_code=423,
-                    detail={
-                        "code": "snapshot_task_active",
-                        "task_id": task_id,
-                        "message": "快照或恢复任务尚未结束，请等待完成后再删除服务器",
-                    },
-                )
-
-    def _retain(self, stack: ExitStack, task_id: str, resolved: ResolvedScope) -> None:
-        admission = get_server_write_admission()
-        stack.enter_context(
-            admission.write_global()
-            if isinstance(resolved.scope, GlobalScope)
-            else admission.write([ref.server_id for ref in resolved.servers])
-        )
-        self._active[task_id] = resolved
-        stack.callback(self._active.pop, task_id, None)
+        self._activity.require_deletable(server_id)
 
     async def create(self, scope: SnapshotScope, actor_id: int, note: str = "") -> dict:
         task_id = secrets.token_hex(16)
@@ -137,7 +112,7 @@ class SnapshotCommands:
                     path
                 ):
                     raise HTTPException(status_code=404, detail="快照目标不存在")
-            self._retain(stack, task_id, prepared.resolved)
+            self._activity.retain(stack, task_id, prepared.resolved)
             submitted = await self._tasks.submit_durable(
                 TaskType.SNAPSHOT_CREATE,
                 "创建快照",
@@ -279,133 +254,19 @@ class SnapshotCommands:
         task_id, restoration_id = secrets.token_hex(16), secrets.token_hex(16)
         with ExitStack() as stack:
             stack.enter_context(self.snapshots.repository_use.retain([source_id]))
-            retained: list[Path] = []
-            absent: tuple[Path, ...] = ()
-            absent_parents: tuple[Path, ...] = ()
-            history_paths = None
-            legacy_world = False
-            original = None
-            evidence: dict = {}
-            if rollback_of_id is not None:
+            if rollback_of_id is None:
+                prepared = await self._planner.prepare(scope, restoring=True)
+                absent, absent_parents = (), ()
+            else:
                 original = await self.store.get(rollback_of_id)
                 if original is None or original.safety_snapshot_id != source_id:
-                    raise HTTPException(
-                        status_code=409, detail="恢复记录或安全快照已变化"
-                    )
-                if not isinstance(scope, WorldScope):
-                    recorded_protection = json.loads(original.protection_json or "{}")
-                    retained = [
-                        Path(value) for value in recorded_protection.get("excluded", [])
-                    ]
-                evidence = json.loads(original.selection_json)
-                absent = tuple(Path(path) for path in evidence.get("absent_paths", []))
-                absent_parents = tuple(
-                    Path(path) for path in evidence.get("absent_parents", [])
+                    raise HTTPException(status_code=409, detail="恢复记录或安全快照已变化")
+                saved = recorded_scope(original)
+                if not saved or not saved.supports_rollback or saved.scope != scope:
+                    raise HTTPException(status_code=409, detail=READ_ONLY_HISTORY)
+                prepared, absent, absent_parents = await self._planner.prepare_rollback(
+                    original, saved
                 )
-                if isinstance(scope, WorldScope):
-                    async with self._sessions() as session:
-                        ref = await resolve_server_ref(
-                            session, scope.server_id, servers_root=self._root
-                        )
-                    require_restoration_owner(original, ref)
-                    saved_paths = json.loads(original.scope_json or "{}").get("paths")
-                    if saved_paths is not None:
-                        history_paths = tuple(Path(path) for path in saved_paths)
-                    elif scope.selection.type is RestorationType.WORLD:
-                        roots = evidence.get("world_roots")
-                        legacy_world = roots is None
-                        history_paths = (
-                            (ref.data_path,)
-                            if roots is None
-                            else tuple(
-                                [
-                                    await confined_history_path(ref.data_path, value)
-                                    for value in roots
-                                ]
-                            )
-                        )
-                    old_absent = evidence.get(
-                        "absent_directories", evidence.get("absent_sidecar_dirs", [])
-                    )
-                    absent_parents = tuple(
-                        set(absent_parents)
-                        | {
-                            await confined_history_path(ref.data_path, value)
-                            for value in old_absent
-                        }
-                    )
-            prepared = await self._planner.prepare(
-                scope,
-                restoring=True,
-                retained=retained,
-                history_paths=history_paths,
-                from_history=original is not None,
-                legacy_world=legacy_world,
-            )
-            if original is not None:
-                saved = json.loads(original.scope_json or "{}")
-                targets = json.loads(original.targets_json or "[]")
-                current = [
-                    {"server_id": ref.server_id, "generation": ref.generation}
-                    for ref in prepared.resolved.servers
-                ]
-                expected_paths = [str(path) for path in prepared.resolved.paths]
-                if (
-                    original.binding_issue
-                    or targets != current
-                    or (
-                        saved.get("paths") is not None
-                        and saved["paths"] != expected_paths
-                    )
-                    or (
-                        saved.get("mappings") is not None
-                        and saved["mappings"]
-                        != mapping_json(prepared.resolved.mappings)
-                    )
-                ):
-                    raise HTTPException(
-                        status_code=409,
-                        detail="恢复记录不属于当前路径或服务器实例，无法回滚",
-                    )
-                targets = set(prepared.resolved.paths)
-                for path in absent:
-                    if not any(
-                        parent in targets for parent in (path, *path.parents)
-                    ) or not path.is_relative_to(self._root):
-                        raise HTTPException(
-                            status_code=409, detail="恢复记录的缺失范围无效"
-                        )
-                for path in absent_parents:
-                    if not any(
-                        target.is_relative_to(path)
-                        for target in prepared.resolved.execution_paths
-                    ) or not path.is_relative_to(self._root):
-                        raise HTTPException(
-                            status_code=409, detail="恢复记录的缺失范围无效"
-                        )
-                parent_mappings = execution_parent_mappings(
-                    absent_parents, prepared.resolved.mappings
-                )
-                if evidence.get("absent_parent_mappings") is not None and evidence[
-                    "absent_parent_mappings"
-                ] != mapping_json(parent_mappings):
-                    raise HTTPException(
-                        status_code=409, detail="恢复记录的缺失父目录映射已变化"
-                    )
-                claims = set(prepared.claims)
-                for ref in prepared.resolved.servers:
-                    claims.update(
-                        await path_claims(
-                            ref.project_path,
-                            [
-                                p
-                                for p in absent_parents
-                                if p.is_relative_to(ref.project_path)
-                            ],
-                            server_id=ref.server_id,
-                        )
-                    )
-                prepared = replace(prepared, claims=tuple(sorted(claims)))
             preview_binding = None
             if preview_id is not None:
                 if self._previews is None:
@@ -418,7 +279,7 @@ class SnapshotCommands:
             prepared = await self._planner.file_admission(prepared, source_id)
             await self._files.check_available(list(prepared.maintenance))
             await get_operation_coordinator().check_available(prepared.claims)
-            self._retain(stack, task_id, prepared.resolved)
+            self._activity.retain(stack, task_id, prepared.resolved)
 
             async def accepted(operation_id: str) -> None:
                 await self.store.accept(
@@ -503,9 +364,11 @@ class SnapshotCommands:
             raise HTTPException(
                 status_code=409, detail="此恢复记录没有可用的安全快照或范围信息"
             )
-        scope = scope_adapter.validate_python(json.loads(row.scope_json)["scope"])
+        saved = recorded_scope(row)
+        if not saved or not saved.supports_rollback:
+            raise HTTPException(status_code=409, detail=READ_ONLY_HISTORY)
         return await self.restore(
-            scope,
+            saved.scope,
             row.safety_snapshot_id,
             actor_id,
             entry_point="history",
@@ -561,26 +424,6 @@ class SnapshotCommands:
             source = await self.snapshots.get_snapshot(source_id)
             scope = prepared.resolved.scope
             selection = scope.selection if isinstance(scope, WorldScope) else None
-            if prepared.legacy_world:
-                ref = prepared.resolved.servers[0]
-                roots = tuple(Path(path) for path in source.paths)
-                if not roots or any(
-                    path == ref.data_path or not path.is_relative_to(ref.data_path)
-                    for path in roots
-                ):
-                    raise HTTPException(
-                        status_code=409,
-                        detail="安全快照中的世界范围不明确，请核对后手动恢复",
-                    )
-                narrowed = await self._planner.prepare(
-                    scope,
-                    restoring=True,
-                    retained=prepared.protection.excluded,
-                    history_paths=roots,
-                    from_history=True,
-                )
-                prepared = replace(narrowed, claims=prepared.claims)
-                await self.store.save_scope(restoration_id, prepared.resolved)
             prepared, absent = await self._planner.with_source(
                 prepared, source, absent, absent_parents
             )

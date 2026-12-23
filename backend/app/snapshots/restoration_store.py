@@ -4,6 +4,7 @@ from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,7 +15,7 @@ from ..operations.journal_types import OperationState
 from ..servers.references import ServerRef
 from .path_mapping import mapping_json
 from .restoration_models import RestorationType
-from .scopes import GlobalScope, ResolvedScope, WorldScope
+from .scopes import GlobalScope, ResolvedScope, SnapshotScope, WorldScope
 
 SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
@@ -52,6 +53,27 @@ def require_restoration_owner(row: Restoration, reference: ServerRef) -> None:
                 "message": "恢复记录不属于当前服务器实例或历史归属不明确，请核对原服务器及安全快照后手动恢复",
             },
         )
+
+
+READ_ONLY_HISTORY = "历史记录缺少当前版本的路径和映射信息，仅供查看"
+
+
+class RecordedScope(BaseModel):
+    version: int = 1
+    scope: SnapshotScope
+    paths: list[str] | None = None
+    mappings: list[dict[str, str]] | None = None
+
+    @property
+    def supports_rollback(self) -> bool:
+        return self.version == 2 and bool(self.paths) and self.mappings is not None
+
+
+def recorded_scope(row: Restoration) -> RecordedScope | None:
+    try:
+        return RecordedScope.model_validate_json(row.scope_json or "{}")
+    except ValidationError:
+        return None
 
 
 class RestorationStore:
@@ -94,14 +116,12 @@ class RestorationStore:
                         server_generation=single.generation if single else None,
                         type=kind,
                         source_snapshot_id=source_snapshot_id,
-                        scope_json=json.dumps(
-                            {
-                                "version": 2,
-                                "scope": scope.model_dump(mode="json"),
-                                "paths": [str(path) for path in resolved.paths],
-                                "mappings": mapping_json(resolved.mappings),
-                            }
-                        ),
+                        scope_json=RecordedScope(
+                            version=2,
+                            scope=scope,
+                            paths=[str(path) for path in resolved.paths],
+                            mappings=mapping_json(resolved.mappings),
+                        ).model_dump_json(),
                         targets_json=json.dumps(
                             [
                                 {
@@ -131,27 +151,6 @@ class RestorationStore:
                     update(Restoration)
                     .where(Restoration.id == restoration_id)
                     .values(protection_json=protection_json)
-                )
-                await session.commit()
-
-        await finalize(write())
-
-    async def save_scope(self, restoration_id: str, resolved: ResolvedScope) -> None:
-        async def write() -> None:
-            async with self._sessions() as session:
-                await session.execute(
-                    update(Restoration)
-                    .where(Restoration.id == restoration_id)
-                    .values(
-                        scope_json=json.dumps(
-                            {
-                                "version": 2,
-                                "scope": resolved.scope.model_dump(mode="json"),
-                                "paths": [str(path) for path in resolved.paths],
-                                "mappings": mapping_json(resolved.mappings),
-                            }
-                        )
-                    )
                 )
                 await session.commit()
 

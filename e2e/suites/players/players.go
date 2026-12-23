@@ -27,7 +27,7 @@ func Cases(r fixtures.Recipes) []engine.Case {
 		{ID: "players.identity-config-and-cleanup", Suite: "players", Tags: []string{"regression"}, Recipe: r.Server, Isolation: engine.Fresh, Timeout: 3 * time.Minute, Run: identity},
 		{ID: "players.legacy-cleanup-and-cached-profiles", Suite: "players", Tags: []string{"regression"}, Recipe: r.Server, Isolation: engine.Fresh, Timeout: 2 * time.Minute, Run: legacy},
 		{ID: "players.heartbeat-crash-recovery", Suite: "players", Tags: []string{"regression"}, Recipe: r.Server, Isolation: engine.Fresh, Timeout: 2 * time.Minute, Run: crashRecovery},
-		{ID: "players.duplicate-session-migration", Suite: "players", Tags: []string{"regression"}, Recipe: r.Server, Isolation: engine.Fresh, Timeout: 3 * time.Minute, Run: duplicateSessionMigration},
+		{ID: "players.session-history-recovery", Suite: "players", Tags: []string{"regression"}, Recipe: r.Server, Isolation: engine.Fresh, Timeout: 3 * time.Minute, Run: sessionHistoryRecovery},
 		{ID: "players.live-profile-and-skin", Suite: "players", Tags: []string{"external", "mojang"}, Recipe: r.Base, Isolation: engine.Fresh, Timeout: 3 * time.Minute, Run: liveProfile},
 	}
 }

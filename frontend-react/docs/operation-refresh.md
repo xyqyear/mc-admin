@@ -9,7 +9,7 @@ defines cursors and reset behavior; the behavioral source is
 
 ## Discovery and terminal changes
 
-Feature commands wake operation discovery when background work is accepted and when synchronous journaled writes settle, including possible partial failures. File write/create/rename, completed or partially written ordinary uploads, archive rename/compression and task cancellation use their owning command/controller boundary. Preview and self-check acceptance wake discovery before any view-local observation guard, so leaving during submission does not defer global observation. `waitForTaskResult` wakes on acceptance and observation end for its task consumers. Read-only checks, searches and upload conflict/policy reads do not wake operation discovery.
+The authenticated observer subscribes to the shared task stream. Its checkpoint records the last processed cursor for that session. Only delivered changes, replay and resets advance it. Commands refresh task views, monitoring or synchronously changed resources directly. Leaving a page during submission does not stop observation.
 
 `app/operations/OperationObserver.tsx` is mounted once within the authenticated layout. It subscribes to `operation_changes` frames on the shared task event connection. Batches contain up to 200 lightweight notifications from the runtime-owned bounded memory feed; no periodic `/operations/changes` request runs. Instance-scoped opaque cursors recover across navigation and network reconnect; historical operation list/detail reads remain independent. Cron keeps its own observation behavior, while its existing operation effects still refresh through this shared feed.
 

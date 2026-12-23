@@ -99,7 +99,7 @@ frontend contracts and controls, and related behavior coverage together.
 
 ## Lifespan wiring
 
-`Runtime.start()` initializes its configuration manager before cron, DNS and players. `runtime_factories.py` constructs the manager with the owner’s database session factory and registers the schemas. Updates always use this captured factory, even when another runtime is bound. Behavior reads use the current cached model; clients that derive reusable state, such as DNS connections, explicitly refresh that state. No module-level configuration object or fallback runtime is created.
+`Runtime.start()` initializes its configuration manager before cron, DNS and players. `Runtime.config_manager` constructs the manager with the owner’s database session factory and registers the schemas. Updates always use this captured factory, even when another runtime is bound. Behavior reads use the current cached model; clients that derive reusable state, such as DNS connections, explicitly refresh that state. No module-level configuration object or fallback runtime is created.
 
 ## Files
 

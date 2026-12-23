@@ -2,7 +2,6 @@ import re
 from collections.abc import AsyncGenerator
 
 from sqlalchemy.ext.asyncio import (
-    AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
@@ -24,10 +23,8 @@ class Database:
         await self.engine.dispose()
 
 
-def get_engine() -> AsyncEngine:
-    return current_runtime().database_engine
 def get_session_factory() -> async_sessionmaker[AsyncSession]:
-    return current_runtime().session_factory
+    return current_runtime().database.session_factory
 
 
 async def get_db() -> AsyncGenerator[AsyncSession]:

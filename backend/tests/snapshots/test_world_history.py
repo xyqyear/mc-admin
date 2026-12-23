@@ -11,7 +11,7 @@ from app.runtime_resources import current_runtime
 from app.servers.models import Server, ServerStatus
 from app.servers.references import resolve_server_ref
 from app.snapshots.restoration_models import Restoration
-from tests.support.restorations import legacy_world_restoration
+from tests.support.restorations import world_restoration
 
 from .support import complete, create, scope
 
@@ -22,43 +22,29 @@ pytestmark = [
 ]
 
 
-@pytest.mark.parametrize("source_scope", ["world", "data-root", "outside"])
-async def test_legacy_world_history_uses_only_confined_source_roots(
-    world_case, tmp_path, source_scope
-):
+async def test_v1_history_is_read_only_even_with_a_real_safety_snapshot(world_case):
+    from app.snapshots.queries import RestorationQueries
+
     case = world_case
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    (outside / "keep").write_bytes(b"outside data")
-    source_path = (
-        case.region.parent
-        if source_scope == "world"
-        else case.data
-        if source_scope == "data-root"
-        else outside
-    )
-    source = await case.snapshots.create_snapshot([source_path])
-    runtime = current_runtime()
-    async with runtime.database.session_factory() as session:
+    source = await create(case)
+    sessions = current_runtime().database.session_factory
+    async with sessions() as session:
         reference = await resolve_server_ref(
-            session, "survival", servers_root=runtime.settings.server_path
+            session, "survival", servers_root=current_runtime().settings.server_path
         )
-    async with runtime.database.session_factory() as session:
-        session.add(legacy_world_restoration("legacy", reference, source.id, source.id))
+        session.add(world_restoration("legacy", reference, source, source, version=1))
         await session.commit()
-    (case.region / "r.0.0.mca").write_bytes(b"live world")
-    accepted = await case.commands.rollback("legacy", 1)
-    await complete(case, accepted, success=source_scope == "world")
-    assert (outside / "keep").read_bytes() == b"outside data"
-    if source_scope == "world":
-        assert (case.region / "r.0.0.mca").read_bytes() != b"live world"
-        row = await case.commands.store.get(accepted["restoration_id"])
-        assert json.loads(row.scope_json)["paths"] == [str(case.region.parent)]
-    else:
-        assert (case.region / "r.0.0.mca").read_bytes() == b"live world"
-        assert (
-            await case.commands.store.get(accepted["restoration_id"])
-        ).safety_snapshot_id is None
+    live = case.region / "r.0.0.mca"
+    live.write_bytes(b"live world")
+    row = await RestorationQueries(sessions, case.snapshots).get("legacy")
+    assert row.scope and row.scope.kind == "world" and row.safety_snapshot_exists
+    assert not row.rollback_available and row.rollback_unavailable_reason
+    with pytest.raises(HTTPException) as error:
+        await case.commands.rollback("legacy", 1)
+    assert error.value.status_code == 409
+    assert live.read_bytes() == b"live world"
+    async with sessions() as session:
+        assert (await session.scalars(select(Restoration.id))).all() == ["legacy"]
 
 
 async def test_corrupt_absence_record_cannot_remove_sibling_scope(world_case):
@@ -176,7 +162,6 @@ async def test_history_without_target_identity_remains_readable_but_cannot_offer
     world_case,
 ):
     from app.snapshots.queries import RestorationQueries
-    from tests.support.restorations import legacy_world_restoration
 
     case = world_case
     source = await create(case)
@@ -185,7 +170,7 @@ async def test_history_without_target_identity_remains_readable_but_cannot_offer
         reference = await resolve_server_ref(
             session, "survival", servers_root=runtime.settings.server_path
         )
-        row = legacy_world_restoration("unbound", reference, source, source)
+        row = world_restoration("unbound", reference, source, source)
         row.server_generation = None
         row.targets_json = "[]"
         session.add(row)

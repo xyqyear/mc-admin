@@ -56,19 +56,11 @@ Resuming a retained plan is an explicit administrator action.
 their target is the authored parameter. Server schedule URLs and request shapes
 remain stable and expose the registration state described below.
 
-### Schema and historical plans
+### Scheduled execution
 
-Revision `2026100700` follows `2026100600` and removes the permanent instance
-binding columns, index and check constraint. It preserves managed-purpose
-classification, all other job fields, IDs, status, execution counts and history.
-SQLite enters a real transaction before batch DDL, so failed table replacement
-rolls back and can be retried. Published historical revisions remain in the graph.
-
-Downgrade to the binding schema is refused while any managed plan exists because
-the logical-name configuration cannot establish a historical instance binding.
-Databases containing only independent jobs can restore the old nullable columns
-and constraints without changing those jobs. Rollback uses a schema-compatible
-application build or a separately reviewed database recovery.
+The manager checks the stored definition and owns execution history. Restart
+jobs check the current server reference before admission. A global backup
+enumerates the managed servers and claims the global file resource.
 
 Scheduled restart holds the same maintenance mutex as API startup and rebuild.
 A busy or stopped server records `skipped`, with a reason and completion time;

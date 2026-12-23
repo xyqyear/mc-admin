@@ -7,6 +7,11 @@ cleanup. Callers import the feature’s preparation and application boundaries
 directly. Server creation uses the same preparation functions within its bundled
 lifecycle; reusable template management remains in `app.templates`.
 
+Compose edits, template parameter saves and mode conversions share
+`submit_rebuild` for the task identity, actor and configuration fingerprint.
+Routes keep their own input and version checks. A conversion that only changes
+configuration ownership saves metadata without rebuilding the container.
+
 ## Prepared configuration and legacy input
 
 `ServerConfiguration` is immutable. It holds rendered YAML, serialized snapshot

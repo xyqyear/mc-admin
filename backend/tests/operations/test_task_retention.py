@@ -221,6 +221,40 @@ async def test_detail_read_does_not_mix_later_settlement_with_earlier_result(jou
         await manager.shutdown()
 
 
+async def test_startup_keeps_old_active_and_just_finished_tasks_and_can_read_older_results(journal):
+    from app.operations.models import OperationJournalEntry
+
+    manager = BackgroundTaskManager(journal)
+    for value in (1, 2):
+        submitted = await manager.submit_durable(
+            TaskType.SELF_CHECK, "自检", complete(value), task_id=f"done-{value}"
+        )
+        await submitted.awaitable
+    await manager.shutdown()
+    await journal.accept(OperationSpec(
+        kind=TaskType.SELF_CHECK.value, name="排队", origin="task", legacy_id="queued",
+        operation_id="queued", resources=(ResourceReference("archive"),),
+    ))
+    old = datetime.now(UTC) - timedelta(days=1)
+    async with journal.session_factory() as session:
+        for task_id in ("done-1", "done-2", "queued"):
+            row = await session.get(OperationJournalEntry, task_id)
+            assert row is not None
+            row.created_at = old
+            if task_id == "done-1":
+                row.ended_at = old
+        await session.commit()
+
+    restored = BackgroundTaskManager()
+    try:
+        await restored.restore_recent_tasks(journal)
+        assert {task.task_id for task in restored.get_all_tasks()} == {"queued", "done-2"}
+        older = await restored.get_task_detail("done-1")
+        assert older and older.result == {"value": 1}
+    finally:
+        await restored.shutdown()
+
+
 async def test_restored_projection_keeps_only_recent_history_without_loading_results(journal):
     manager = BackgroundTaskManager(journal)
     manager.RECENT_TASK_LIMIT = 2
@@ -231,7 +265,7 @@ async def test_restored_projection_keeps_only_recent_history_without_loading_res
         restored = BackgroundTaskManager(journal)
         restored.RECENT_TASK_LIMIT = 2
         try:
-            restored.restore_history(await journal.list(origin="task"))
+            await restored.restore_recent_tasks(journal)
             tasks = restored.get_all_tasks()
             assert len(tasks) == 2
             assert all(not task.result_known and task.result is None for task in tasks)

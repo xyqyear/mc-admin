@@ -1,5 +1,4 @@
 import json
-from collections.abc import Sequence
 
 from app.servers.references import ServerRef
 from app.snapshots.restoration_models import (
@@ -9,12 +8,13 @@ from app.snapshots.restoration_models import (
 )
 
 
-def legacy_world_restoration(
+def world_restoration(
     identity: str,
     reference: ServerRef,
     source_id: str,
     safety_id: str,
-    absent_dirs: Sequence[str] = (),
+    *,
+    version: int = 2,
 ) -> Restoration:
     return Restoration(
         id=identity,
@@ -26,12 +26,12 @@ def legacy_world_restoration(
         status=RestorationStatus.SUCCEEDED,
         entry_point="world",
         is_rollback=False,
-        selection_json=json.dumps(
-            {"type": "world", "absent_directories": list(absent_dirs)}
-        ),
+        selection_json="{}",
         scope_json=json.dumps(
             {
-                "version": 1,
+                "version": version,
+                "paths": [str(reference.data_path / "world")] if version == 2 else None,
+                "mappings": [] if version == 2 else None,
                 "scope": {
                     "kind": "world",
                     "server_id": reference.server_id,

@@ -11,13 +11,15 @@ from ..errors import log_safe_error, public_error_code, public_error_message
 from ..logger import get_logger
 from ..operation_admission import get_server_write_admission
 from ..operations.finalization import finalize
-from ..operations.journal_types import OperationState
+from ..operations.journal_types import TERMINAL_STATES, OperationState
 from ..runtime_resources import current_runtime
+from .durable import DurableTask
 from .events import ObservationDomain, ObservationIndex, TaskEventStream
 from .models import BackgroundTask
 from .types import TaskProgress, TaskResult, TaskStatus, TaskType
 
 if TYPE_CHECKING:
+    from ..operations.context import OperationExecution
     from ..operations.coordinator import ResourceClaim
     from ..operations.journal import OperationJournal
     from ..operations.journal_types import (
@@ -123,41 +125,44 @@ class BackgroundTaskManager:
             if exclusive_key is not None and self._submission_keys.get(exclusive_key) == task_id:
                 del self._submission_keys[exclusive_key]
 
+        durable = None
         try:
-            submitted = await self._submit_durable(
-                task_type, name, task_generator, server_id, cancellable, task_id,
+            execution = await self._accept_durable(
+                task_type, name, server_id, task_id,
                 actor_id=actor_id, configuration_version=configuration_version, claims=claims,
                 server_refs=server_refs, resources=resources, require_existing_targets=require_existing_targets,
-                on_accepted=on_accepted, on_finished=on_finished,
             )
-        except BaseException:
-            release()
-            await finalize(task_generator.aclose())
+            durable = DurableTask(execution, task_generator, on_finished)
+            if on_accepted is not None:
+                await on_accepted(execution.operation_id)
+            submitted = self.submit(
+                task_type, name, durable.run(), server_id, cancellable, task_id,
+                on_cancelled_before_start=durable.cancel_before_start,
+            )
+        except BaseException as failure:
+            try:
+                await finalize(durable.reject(failure) if durable else task_generator.aclose())
+            except BaseException as cleanup_failure:
+                raise failure from cleanup_failure
+            finally:
+                release()
             raise
         submitted.awaitable.add_done_callback(release)
         return submitted
 
-    async def _submit_durable(
-        self, task_type: TaskType, name: str, task_generator: AsyncGenerator[TaskProgress],
-        server_id: str | None, cancellable: bool, task_id: str,
+    async def _accept_durable(
+        self, task_type: TaskType, name: str, server_id: str | None, task_id: str,
         *, actor_id: int | None, configuration_version: str | None,
         claims: Sequence["ResourceClaim"] | None,
         server_refs: Sequence["ServerRef"] | None,
         resources: Sequence["ResourceReference"] | None,
         require_existing_targets: bool,
-        on_accepted: Callable[[str], Awaitable[None]] | None,
-        on_finished: Callable[["OperationState"], Awaitable[None]] | None,
-    ) -> SubmitResult:
+    ) -> "OperationExecution":
         if self.journal is None:
             raise RuntimeError("持久化任务需要操作日志")
         from ..config import get_settings
-        settings = get_settings()
         from ..db.database import get_async_session
-        from ..operations.context import (
-            OperationExecution,
-            bind_execution,
-            revalidate_targets,
-        )
+        from ..operations.context import OperationExecution
         from ..operations.execution import accept_operation
         from ..operations.journal_types import (
             OperationSpec,
@@ -167,14 +172,16 @@ class BackgroundTaskManager:
         from ..servers.references import resolve_server_ref
 
         servers = tuple(server_refs or ())
+        admission = get_server_write_admission()
+        allow_stop = task_type in {TaskType.SERVER_STOP, TaskType.SERVER_DOWN}
         if server_id is not None:
-            get_server_write_admission().check(server_id, allow_recovery_stop=task_type in {TaskType.SERVER_STOP, TaskType.SERVER_DOWN})
+            admission.check(server_id, allow_recovery_stop=allow_stop)
         if server_refs is None and server_id is not None:
             async with get_async_session() as db:
-                servers = (await resolve_server_ref(db, server_id, servers_root=settings.server_path),)
+                servers = (await resolve_server_ref(db, server_id, servers_root=get_settings().server_path),)
         for server in servers:
-            get_server_write_admission().check(server.server_id, allow_recovery_stop=task_type in {TaskType.SERVER_STOP, TaskType.SERVER_DOWN})
-        task_id = task_id or str(uuid4())
+            if server_refs is None or server.server_id != server_id:
+                admission.check(server.server_id, allow_recovery_stop=allow_stop)
         resource_kind = {
             TaskType.SERVER_REBUILD: "configuration",
             TaskType.CHUNK_PRUNE_APPLY: "world",
@@ -185,106 +192,25 @@ class BackgroundTaskManager:
             TaskType.FILE_DELETE: "files",
             TaskType.MAP_INITIALIZE: "cache",
         }.get(task_type, "server")
-        resources = tuple(resources) if resources is not None else tuple(ResourceReference(resource_kind, ref.server_id, ref.generation) for ref in servers) or (ResourceReference("archive"),)
         if claims is not None:
             resources = journal_resources(servers, claims, default_kind=resource_kind, empty_kind="archive")
-        try:
-            record = await accept_operation(self.journal, OperationSpec(
-                kind=task_type.value, resources=resources, actor_id=actor_id, origin="task",
-                name=name.encode()[:200].decode(errors="ignore"), operation_id=task_id, legacy_id=task_id,
-                configuration_version=configuration_version,
-            ))
-        except BaseException as failure:
-            try:
-                await finalize(task_generator.aclose())
-            except BaseException as cleanup_failure:
-                raise failure from cleanup_failure
-            raise
-        execution = OperationExecution(self.journal, record.operation_id, servers, require_existing_targets=require_existing_targets)
+        elif resources is None:
+            resources = tuple(
+                ResourceReference(resource_kind, ref.server_id, ref.generation) for ref in servers
+            ) or (ResourceReference("archive"),)
+        record = await accept_operation(self.journal, OperationSpec(
+            kind=task_type.value, resources=tuple(resources), actor_id=actor_id, origin="task",
+            name=name.encode()[:200].decode(errors="ignore"), operation_id=task_id, legacy_id=task_id,
+            configuration_version=configuration_version,
+        ))
+        return OperationExecution(
+            self.journal, record.operation_id, servers, require_existing_targets=require_existing_targets
+        )
 
-        async def durable_generator() -> AsyncGenerator[TaskProgress]:
-            state = OperationState.FAILED
-            with bind_execution(execution):
-                try:
-                    await execution.journal.start(record.operation_id)
-                    await revalidate_targets()
-                    async for progress in task_generator:
-                        if progress.result is not None:
-                            await execution.journal.save_task_result(record.operation_id, progress.result)
-                        yield progress
-                    state = execution.outcome or OperationState.SUCCEEDED
-                except (asyncio.CancelledError, GeneratorExit):
-                    state = OperationState.CANCELLED
-                    raise
-                except Exception as error:
-                    execution.record_failure(error)
-                    raise
-                finally:
-                    async def cleanup() -> None:
-                        nonlocal state
-                        try:
-                            await task_generator.aclose()
-                        except BaseException as cleanup_error:
-                            state = OperationState.FAILED
-                            if isinstance(cleanup_error, Exception):
-                                execution.record_failure(cleanup_error)
-                            raise
-                        finally:
-                            from ..operations.execution import settle_execution
-
-                            try:
-                                if on_finished is not None:
-                                    await on_finished(execution.outcome or state)
-                            except BaseException as history_error:
-                                state = OperationState.FAILED
-                                if isinstance(history_error, Exception):
-                                    execution.record_failure(history_error)
-                                raise
-                            finally:
-                                await settle_execution(execution, state)
-                    await finalize(cleanup())
-
-        async def cancelled_before_start() -> None:
-            try:
-                await task_generator.aclose()
-                if on_finished is not None:
-                    await on_finished(OperationState.CANCELLED)
-            except BaseException as error:
-                if isinstance(error, Exception):
-                    execution.record_failure(error)
-                try:
-                    if on_finished is not None:
-                        await on_finished(OperationState.FAILED)
-                finally:
-                    await execution.journal.finish(record.operation_id, OperationState.FAILED, writers_stopped=True,
-                                                   failure_code=execution.failure_code, failure_message=execution.failure_message)
-                raise
-
-        try:
-            if on_accepted is not None:
-                await on_accepted(record.operation_id)
-            return self.submit(task_type, name, durable_generator(), server_id, cancellable, task_id,
-                               on_cancelled_before_start=cancelled_before_start)
-        except BaseException as failure:
-            rejected_state = OperationState.CANCELLED if isinstance(failure, (asyncio.CancelledError, GeneratorExit)) else OperationState.FAILED
-            if isinstance(failure, Exception):
-                execution.record_failure(failure)
-
-            async def reject_submission() -> None:
-                try:
-                    await task_generator.aclose()
-                finally:
-                    try:
-                        if on_finished is not None:
-                            await on_finished(rejected_state)
-                    finally:
-                        await execution.journal.finish(record.operation_id, rejected_state, writers_stopped=True,
-                                                       failure_code=execution.failure_code, failure_message=execution.failure_message)
-            try:
-                await finalize(reject_submission())
-            except BaseException as cleanup_failure:
-                raise failure from cleanup_failure
-            raise
+    async def restore_recent_tasks(self, journal: "OperationJournal") -> None:
+        self.journal = journal
+        cutoff = datetime.now(UTC) - self.RECENT_TASK_AGE
+        self.restore_history(await journal.recent_tasks(cutoff))
 
     def restore_history(self, records: Sequence["OperationRecord"]) -> None:
         for record in records:
@@ -295,8 +221,6 @@ class BackgroundTaskManager:
 
     @staticmethod
     def _task_from_record(record: "OperationRecord") -> BackgroundTask | None:
-        from ..operations.journal_types import OperationState
-
         if record.origin != "task" or not record.legacy_id:
             return None
         try:
@@ -369,96 +293,12 @@ class BackgroundTaskManager:
         self._futures[task.task_id] = future
         self._events.publish(task.task_id)
 
-        async def run_task():
-            task.status = TaskStatus.RUNNING
-            task.started_at = datetime.now(UTC)
-            self._events.publish(task.task_id)
-            self._notify_task_observation(task)
-            terminal = TaskStatus.COMPLETED
-            error: str | None = None
-            try:
-                if task.cancel_requested:
-                    if on_cancelled_before_start is not None:
-                        await finalize(on_cancelled_before_start())
-                    if self.journal is not None:
-                        from ..operations.journal_types import OperationState
-
-                        await self.journal.finish(task.task_id, OperationState.CANCELLED, writers_stopped=True)
-                    raise asyncio.CancelledError
-                async for progress in task_generator:
-                    if task.cancel_requested:
-                        raise asyncio.CancelledError
-                    self.update_progress(task.task_id, progress)
-
-            except asyncio.CancelledError:
-                terminal = TaskStatus.CANCELLED
-                error = "已取消"
-            except Exception as e:  # noqa: BLE001 - task failures must not expose exception values
-                terminal = TaskStatus.FAILED
-                error = public_error_message(e)
-                task.error_code = public_error_code(e)
-                log_safe_error(e, f"Task {task.task_id} failed")
-            finally:
-                try:
-                    await finalize(task_generator.aclose())
-                except asyncio.CancelledError:
-                    terminal = TaskStatus.CANCELLED
-                    error = "已取消"
-                except Exception as exc:  # noqa: BLE001 - cleanup failures must remain observable
-                    terminal = TaskStatus.FAILED
-                    error = public_error_message(exc)
-                    log_safe_error(exc, f"Task {task.task_id} cleanup failed")
-                async def publish_result() -> None:
-                    logger = get_logger()
-                    nonlocal terminal, error
-                    if self.journal is not None:
-                        from ..operations.journal_types import (
-                            TERMINAL_STATES,
-                        )
-
-                        try:
-                            recorded = await self.journal.get(task.task_id)
-                        except Exception as exc:  # noqa: BLE001 - a failed journal read must still settle the task future
-                            recorded = None
-                            terminal = TaskStatus.FAILED
-                            error = "无法确认持久化操作结果，请检查操作历史"
-                            log_safe_error(exc, "Task result verification failed")
-                        if recorded is not None and recorded.state in TERMINAL_STATES:
-                            task.error_code = recorded.failure_code
-                            terminal = _task_status(recorded.state)
-                            if terminal is TaskStatus.COMPLETED:
-                                error = None
-                            elif terminal is TaskStatus.CANCELLED:
-                                error = "已取消"
-                            elif error is None or error == "已取消":
-                                error = "操作未完成，请查看操作历史中的恢复说明"
-                    task.status = terminal
-                    task.ended_at = datetime.now(UTC)
-                    task.error = error if terminal is TaskStatus.FAILED else None
-                    if terminal is TaskStatus.CANCELLED:
-                        task.message = "已取消"
-                    if terminal is TaskStatus.COMPLETED and task.progress is not None:
-                        task.progress = 100
-                    self._futures.pop(task.task_id, None)
-                    if not future.done():
-                        future.set_result(TaskResult(
-                            success=terminal is TaskStatus.COMPLETED,
-                            data=task.result if terminal is TaskStatus.COMPLETED else None,
-                            error=error,
-                        ))
-                    self._events.publish(task.task_id)
-                    self._notify_task_observation(task)
-                    if task.task_id in self._expired_tasks:
-                        self._expired_tasks.discard(task.task_id)
-                        self.remove_task(task.task_id)
-                    self._prune_recent_tasks()
-                    logger.info("Task %s settled: %s", task.task_id, terminal.value)
-                await finalize(publish_result())
-
         from ..operations.context import bind_execution
 
         with bind_execution(None):
-            asyncio_task = asyncio.create_task(run_task())
+            asyncio_task = asyncio.create_task(
+                self._run_task(task, task_generator, future, on_cancelled_before_start)
+            )
         self._asyncio_tasks[task.task_id] = asyncio_task
 
         def release_worker(completed: asyncio.Task) -> None:
@@ -471,6 +311,92 @@ class BackgroundTaskManager:
         )
 
         return SubmitResult(task_id=task.task_id, task=task, awaitable=future)
+
+    async def _run_task(
+        self, task: BackgroundTask, task_generator: AsyncGenerator[TaskProgress],
+        future: asyncio.Future[TaskResult], on_cancelled_before_start: Callable[[], Awaitable[None]] | None,
+    ) -> None:
+        task.status = TaskStatus.RUNNING
+        task.started_at = datetime.now(UTC)
+        self._events.publish(task.task_id)
+        self._notify_task_observation(task)
+        terminal = TaskStatus.COMPLETED
+        error: str | None = None
+        try:
+            if task.cancel_requested:
+                if on_cancelled_before_start is not None:
+                    await finalize(on_cancelled_before_start())
+                if self.journal is not None:
+                    await self.journal.finish(task.task_id, OperationState.CANCELLED, writers_stopped=True)
+                raise asyncio.CancelledError
+            async for progress in task_generator:
+                if task.cancel_requested:
+                    raise asyncio.CancelledError
+                self.update_progress(task.task_id, progress)
+
+        except asyncio.CancelledError:
+            terminal = TaskStatus.CANCELLED
+            error = "已取消"
+        except Exception as e:  # noqa: BLE001 - task failures must not expose exception values
+            terminal = TaskStatus.FAILED
+            error = public_error_message(e)
+            task.error_code = public_error_code(e)
+            log_safe_error(e, f"Task {task.task_id} failed")
+        finally:
+            try:
+                await finalize(task_generator.aclose())
+            except asyncio.CancelledError:
+                terminal = TaskStatus.CANCELLED
+                error = "已取消"
+            except Exception as exc:  # noqa: BLE001 - cleanup failures must remain observable
+                terminal = TaskStatus.FAILED
+                error = public_error_message(exc)
+                log_safe_error(exc, f"Task {task.task_id} cleanup failed")
+            await finalize(self._publish_result(task, future, terminal, error))
+
+    async def _publish_result(
+        self, task: BackgroundTask, future: asyncio.Future[TaskResult],
+        terminal: TaskStatus, error: str | None,
+    ) -> None:
+        logger = get_logger()
+        if self.journal is not None:
+            try:
+                recorded = await self.journal.get(task.task_id)
+            except Exception as exc:  # noqa: BLE001 - a failed journal read must still settle the task future
+                recorded = None
+                terminal = TaskStatus.FAILED
+                error = "无法确认持久化操作结果，请检查操作历史"
+                log_safe_error(exc, "Task result verification failed")
+            if recorded is not None and recorded.state in TERMINAL_STATES:
+                task.error_code = recorded.failure_code
+                terminal = _task_status(recorded.state)
+                if terminal is TaskStatus.COMPLETED:
+                    error = None
+                elif terminal is TaskStatus.CANCELLED:
+                    error = "已取消"
+                elif error is None or error == "已取消":
+                    error = "操作未完成，请查看操作历史中的恢复说明"
+        task.status = terminal
+        task.ended_at = datetime.now(UTC)
+        task.error = error if terminal is TaskStatus.FAILED else None
+        if terminal is TaskStatus.CANCELLED:
+            task.message = "已取消"
+        if terminal is TaskStatus.COMPLETED and task.progress is not None:
+            task.progress = 100
+        self._futures.pop(task.task_id, None)
+        if not future.done():
+            future.set_result(TaskResult(
+                success=terminal is TaskStatus.COMPLETED,
+                data=task.result if terminal is TaskStatus.COMPLETED else None,
+                error=error,
+            ))
+        self._events.publish(task.task_id)
+        self._notify_task_observation(task)
+        if task.task_id in self._expired_tasks:
+            self._expired_tasks.discard(task.task_id)
+            self.remove_task(task.task_id)
+        self._prune_recent_tasks()
+        logger.info("Task %s settled: %s", task.task_id, terminal.value)
 
     def events(
         self, operation_cursor: str | None = None, get_index: ObservationIndex | None = None,

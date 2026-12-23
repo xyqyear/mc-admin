@@ -1,5 +1,7 @@
 # Server File Management
 
+`FileBrowserScreen` keys the browser by server. Navigation, selection and pagination belong to `useFileBrowser`. The hooks in `useFileDialogs.tsx` own rename, compression and archive replacement targets, submission and dialogs. Closing a dialog leaves accepted server work running.
+
 Per-server file browser, editor, search, upload, and ownership-repair UI. Reached from a server's overview at `/server/{id}/files`. Batch selection, snapshot scope and browser directory export are described in [file-operations.md](file-operations.md).
 
 ## Layout

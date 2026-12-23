@@ -53,8 +53,6 @@ This example selects one lifecycle journey. Local browser validation must specif
 
 The command receives `MC_ADMIN_BROWSER_FIXTURE`, pointing to a mode-0600 JSON file with `base_url`, `api_url`, `server_id`, `server_path`, `username`, `password`, `master_token`, `backend_container`, `run_id`, `environment_id`, `image_id` and `manifest_path`. `server_path` is the host project directory; Minecraft data lives in its `data` child. Credentials and this file stay under private `runtime/` and must not be uploaded. A sanitized `fixture-result.json` records the image, recipe, result and separate setup/command/cleanup seconds. An interrupted wrapper can be recovered with the ordinary `cleanup --run-dir` command.
 
-See [disposable deployment and rollback rehearsal](docs/deployment-rehearsal.md) for the released-version data exercise. Browser and deployment scripts use real public APIs and owned filesystem inputs; they do not import application internals or install fault hooks.
-
 ## Selection, parallelism and reproduction
 
 ```bash

@@ -9,7 +9,6 @@ from alembic import command
 
 from ..config import get_settings
 from ..operations.finalization import finalize
-from .metadata import Base
 
 # Alembic's EnvironmentContext proxy is process-global even for different databases.
 _migration_lock = threading.Lock()
@@ -41,12 +40,7 @@ def _migrate_owned_database() -> None:
             alembic_cfg = _alembic_config()
             alembic_cfg.attributes["connection"] = connection
 
-            if not tables:
-                Base.metadata.create_all(connection)
-                command.stamp(alembic_cfg, "head")
-                return
-
-            if "alembic_version" not in tables:
+            if tables and "alembic_version" not in tables:
                 raise RuntimeError(
                     "Database schema exists but is not managed by Alembic. "
                     "Manual migration is required before startup."

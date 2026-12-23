@@ -107,9 +107,7 @@ with conflict handling, then reads the canonical open row before committing.
 Concurrent log and RCON observations reuse its identity. Departure updates only
 rows that remain open, so a repeated or concurrent departure cannot replace an
 already recorded duration. Closed sessions and sessions on other servers remain
-independent. Historical duplicate open sessions require the explicitly reviewed
-offline repair described in [schema maintenance](database-schema.md#unique-open-player-sessions); startup does not silently
-rewrite player history.
+independent.
 - **`PlayerChatMessage`** — `message_id` cursor, `(player_db_id, server_db_id)`, `message_text`, `sent_at`. Indexes on `(player, time)` and `(server, time)`.
 - **`PlayerAchievement`** — `(player_db_id, server_db_id, achievement_name)` unique, `earned_at`.
 - **`SystemHeartbeat`** — single-row crash detector.

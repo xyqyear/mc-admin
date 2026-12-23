@@ -216,7 +216,7 @@ func restore(ctx context.Context, t *engine.Scope) error {
 		return err
 	}
 
-	return t.Step("history rollback replaces later edits and is itself reversible", func() error {
+	if err := t.Step("history rollback replaces later edits and is itself reversible", func() error {
 		var history struct {
 			Total int `json:"total"`
 		}
@@ -283,6 +283,40 @@ func restore(ctx context.Context, t *engine.Scope) error {
 			return fmt.Errorf("rollback must create a distinct history record")
 		}
 		if err = client.RunTask(ctx, "POST", "/api/snapshots/restorations/"+rollbackID+"/rollback", nil, nil); err != nil {
+			return err
+		}
+		return fixtures.CheckFile(ctx, client, id, "/restore/value.txt", "edited after restore")
+	}); err != nil {
+		return err
+	}
+	return t.Step("v1 history stays readable but cannot authorize a rollback", func() error {
+		backend := fixtures.BackendOf(t.Env)
+		if _, err := backend.Docker.Run(ctx, "stop", "--time", "10", backend.Name); err != nil {
+			return err
+		}
+		const history = `import sqlite3,sys
+with sqlite3.connect('/data/db.sqlite3') as db:
+ db.execute("UPDATE restoration SET scope_json=json_object('version',1,'scope',json_extract(scope_json,'$.scope')) WHERE id=?", (sys.argv[1],))
+`
+		if _, err := fixtures.DeploymentCommand(ctx, t.Env, "v1-history", "python", "-c", history, restorationID); err != nil {
+			return err
+		}
+		if err := backend.Restart(ctx); err != nil {
+			return err
+		}
+		path := "/api/snapshots/restorations/" + restorationID
+		var row struct {
+			Available bool   `json:"rollback_available"`
+			Safety    bool   `json:"safety_snapshot_exists"`
+			Reason    string `json:"rollback_unavailable_reason"`
+		}
+		if err := client.JSON(ctx, "GET", path, nil, &row, 200); err != nil {
+			return err
+		}
+		if row.Available || !row.Safety || row.Reason == "" {
+			return fmt.Errorf("unexpected v1 rollback eligibility: %+v", row)
+		}
+		if err := client.JSON(ctx, "POST", path+"/rollback", nil, nil, 409); err != nil {
 			return err
 		}
 		return fixtures.CheckFile(ctx, client, id, "/restore/value.txt", "edited after restore")

@@ -19,10 +19,7 @@ PR、普通自动 CI 和完整 qualification 执行当前 catalog 中除 DNSPod 
 全部用例；DNSPod 需要显式选择。CI profiles 为 `regression`、`qualification`
 和 `dnspod`。本地通过明确的相关 case ID 和相交标签定向执行，见[运行入口](../README.md)。
 
-[真实浏览器验证](../../frontend-react/docs/browser-tests.md)和
-[部署演练](deployment-rehearsal.md)使用同一 owned provider 包装器，独立
-记录结果，不计入 Go API 场景目录。部署演练覆盖发布版升级、完整检查点、
-历史恢复记录、歧义归属拒绝以及恢复/回滚后的实际内容。
+[真实浏览器验证](../../frontend-react/docs/browser-tests.md)独立记录结果。数据库重启与不支持版本的拒绝见[系统](coverage/system.md)，会话恢复见[玩家与世界](coverage/world.md)，v1 历史只读和 v2 可逆回滚见[文件与快照](coverage/files.md)。
 
 ## 从真实运行结果生成接口覆盖记录
 

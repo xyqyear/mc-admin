@@ -245,7 +245,6 @@ export function useChunkPruneController(serverId: string) {
         queryKey: queryKeys.chunkPrune.state(serverId),
       })
       queryClient.invalidateQueries({ queryKey: taskQueryKeys.all })
-      queryClient.invalidateQueries({ queryKey: queryKeys.operations.all })
     } catch (e) {
       if (currentObservation.current.serverId !== serverId) return
       const message = (e as Error).message || '启动区块清理预览失败'
@@ -263,7 +262,6 @@ export function useChunkPruneController(serverId: string) {
           queryKey: queryKeys.chunkPrune.state(serverId),
         })
         queryClient.invalidateQueries({ queryKey: taskQueryKeys.all })
-        queryClient.invalidateQueries({ queryKey: queryKeys.operations.all })
       },
     })
   }, [cancelTask, previewTaskId, queryClient, serverId])
@@ -291,7 +289,6 @@ export function useChunkPruneController(serverId: string) {
             queryKey: queryKeys.chunkPrune.state(serverId),
           })
           queryClient.invalidateQueries({ queryKey: taskQueryKeys.all })
-          queryClient.invalidateQueries({ queryKey: queryKeys.operations.all })
         } catch (e) {
           if (currentObservation.current.serverId !== serverId) return
           const message = getErrorMessage(e, '启动区块删除失败')
@@ -313,7 +310,6 @@ export function useChunkPruneController(serverId: string) {
           queryKey: queryKeys.chunkPrune.state(serverId),
         })
         queryClient.invalidateQueries({ queryKey: taskQueryKeys.all })
-        queryClient.invalidateQueries({ queryKey: queryKeys.operations.all })
       },
     })
   }, [applyTaskId, cancelTask, queryClient, serverId])

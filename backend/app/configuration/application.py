@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 from fastapi import HTTPException
 
-from ..background_tasks import TaskProgress
+from ..background_tasks import TaskProgress, TaskType, get_task_manager
 from ..db.database import get_async_session
 from ..errors import PublicOperationError
 from ..minecraft import MCServerStatus, get_docker_mc_manager
@@ -31,6 +31,21 @@ from .state import (
 def check_rebuild_available(server_id: str) -> None:
     if get_server_operation_lock().is_locked(server_id):
         raise HTTPException(status_code=423, detail="服务器正在维护，请等待操作完成")
+
+
+async def submit_rebuild(
+    server_id: str, configuration: ServerConfiguration, *, actor_id: int
+) -> str:
+    result = await get_task_manager().submit_durable(
+        task_type=TaskType.SERVER_REBUILD,
+        name=f"重建 {server_id}",
+        task_generator=rebuild_server_task(server_id, configuration),
+        server_id=server_id,
+        cancellable=False,
+        actor_id=actor_id,
+        configuration_version=configuration.fingerprint,
+    )
+    return result.task_id
 
 
 async def _read(server_id: str) -> ConfigurationState:

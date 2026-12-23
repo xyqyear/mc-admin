@@ -17,7 +17,7 @@ Environment setup and binary prerequisites belong to [development](docs/developm
 ## 开发与设计
 
 - Python 用 uv，Node 用 pnpm。Windows 前端使用本机工具，后端和 API E2E 分别走 `scripts/dev/backend.ps1`、`scripts/dev/e2e.ps1`。WSL 使用独立 Linux 环境，勿覆盖 Windows 的 `backend/.venv`。浏览器测试由 Go 管理部署与清理。开发账号按[开发环境](docs/development.md#local-development-login)复用。
-- 界面与公开错误使用中文。前后端同时发布，接口、调用方与测试同步变更，保留持久化数据迁移和故障恢复。
+- 界面与公开错误使用中文。前后端同时发布，接口、调用方与测试同步变更，按[数据库支持基线](backend/docs/database-migrations.md)保留持久化数据迁移和故障恢复。
 - 只实现当前需求，业务决定就近维护。清掉旧调用链和重复实现，避免给测试维护一套不同的生产逻辑。
 - 不记录凭据或带登录票据的原始帧。生产 Uvicorn 使用 INFO。
 - shadcn 生成文件遵循[前端规则](frontend-react/AGENTS.md#generated-ui)。OpenSpec 生成技能由 CLI 管理。

@@ -60,7 +60,6 @@ export const usePopulateServer = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: taskQueryKeys.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.operations.all });
     },
     onError: (error: Error, { serverId }) => {
       toast.error(`服务器 ${serverId} 数据填充失败: ${error.message}`);

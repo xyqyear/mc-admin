@@ -529,6 +529,18 @@ class OperationJournal:
             return [_record(row) for row in (await session.scalars(query)).all()]
 
     @_complete_read
+    async def recent_tasks(self, cutoff: datetime) -> builtins.list[OperationRecord]:
+        row = OperationJournalEntry
+        query = select(row).where(
+            row.origin == "task",
+            row.legacy_id.is_not(None),
+            row.state.not_in([state.value for state in TERMINAL_STATES])
+            | (func.coalesce(row.ended_at, row.created_at) >= cutoff),
+        ).order_by(row.created_at.desc(), row.operation_id)
+        async with self.session_factory() as session:
+            return [_record(entry) for entry in await session.scalars(query)]
+
+    @_complete_read
     async def unsettled(self) -> builtins.list[OperationRecord]:
         query = select(OperationJournalEntry).where(
             OperationJournalEntry.state.not_in([state.value for state in TERMINAL_STATES])

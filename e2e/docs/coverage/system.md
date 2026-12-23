@@ -6,7 +6,7 @@
 | 功能域 | 稳定用例 ID | 已实现的验证内容 |
 | --- | --- | --- |
 | 空数据库启动 | `startup.empty-database-bootstrap` | 使用正式启动流程初始化真实 SQLite，并达到镜像附带的 Alembic 最新迁移版本；初始化用户、配置、定时任务和自检 API 均可用。 |
-| 支持的数据库升级 | `startup.versioned-database-upgrade` | 使用镜像附带的 Alembic，将测试独占数据库降级至指定基线版本；正常重启后验证升级至最新版本，同时保留用户、登录会话、配置和服务器清单。 |
+| 版本化数据库重启 | `startup.versioned-database-restart` | 重启后核对数据库版本，并验证用户、登录会话、配置和服务器清单保持。 |
 | 不支持的数据库状态 | `startup.unknown-revision-refused`、`startup.unversioned-schema-refused` | 数据库包含未知迁移版本，或已经存在业务表但缺少迁移版本元数据时，应用启动以非零退出码失败，并输出相应诊断信息。 |
 | 密码登录、角色与 CSRF | `auth.sessions-and-permissions` | 拒绝匿名访问和错误密码；验证真实登录、当前身份、owner/admin 权限边界；缺少 CSRF 时拒绝请求且不产生修改；注销后拒绝继续访问。 |
 | 管理员用户管理 | `auth.user-administration` | 创建可实际登录的账号；拒绝重复账号、非法角色和 admin 角色无权执行的管理写操作；防止 owner 删除自己；删除账号后清单、密码登录和已签发会话同步失效；拒绝重复删除。 |

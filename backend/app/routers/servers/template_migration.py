@@ -16,11 +16,10 @@ from app.configuration.api_models import (
     ExtractVariablesResponse,
 )
 
-from ...background_tasks import TaskType, get_task_manager
 from ...configuration.application import (
     check_rebuild_available,
     convert_without_rebuild,
-    rebuild_server_task,
+    submit_rebuild,
 )
 from ...configuration.preparation import (
     capture_template_snapshot,
@@ -230,14 +229,6 @@ async def convert_to_template_mode(
         return ConvertToTemplateResponse(task_id=None, skipped_rebuild=True)
 
     check_rebuild_available(server_id)
-    task_result = await get_task_manager().submit_durable(
-        task_type=TaskType.SERVER_REBUILD,
-        name=f"重建 {server_id}",
-        task_generator=rebuild_server_task(server_id, configuration),
-        server_id=server_id,
-        cancellable=False,
-        actor_id=_.id,
-        configuration_version=configuration.fingerprint,
-    )
+    task_id = await submit_rebuild(server_id, configuration, actor_id=_.id)
 
-    return ConvertToTemplateResponse(task_id=task_result.task_id, skipped_rebuild=False)
+    return ConvertToTemplateResponse(task_id=task_id, skipped_rebuild=False)

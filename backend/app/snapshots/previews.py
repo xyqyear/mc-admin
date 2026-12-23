@@ -12,7 +12,6 @@ from fastapi import HTTPException
 from ..background_tasks import TaskProgress, TaskType
 from ..background_tasks.manager import BackgroundTaskManager
 from ..minecraft import DockerMCManager
-from ..operation_admission import get_server_write_admission
 from ..operations.context import record_phase
 from ..operations.coordinator import (
     ResourceClaim,
@@ -27,6 +26,7 @@ from ..world.artifacts import artifact_root, reap_restore_stages, release_artifa
 from ..world.locks import ServerOperationLock
 from ..world.preview_rendering import WorldPreviewRenderer
 from ..world.scope_execution import RestoreScopeExecutor
+from .activity import SnapshotActivity
 from .file_restore import FileRestoreAdapter
 from .preparation import PreparedSnapshot, SnapshotPlanner
 from .preview_actions import MAX_ACTION_BYTES, MAX_LINE_BYTES, read_actions
@@ -34,7 +34,7 @@ from .preview_models import PreviewAction, PreviewActions, PreviewBinding, Previ
 from .preview_sessions import PreviewSessionManager
 from .preview_version import target_version
 from .restoration_store import SessionFactory
-from .scopes import GlobalScope, ResolvedScope, SnapshotScope, WorldScope
+from .scopes import GlobalScope, SnapshotScope, WorldScope
 from .service import SnapshotService
 
 
@@ -66,7 +66,7 @@ class SnapshotPreviews:
         self._renderer = WorldPreviewRenderer(
             snapshots, RestoreScopeExecutor(snapshots), self.manager
         )
-        self._active: dict[str, ResolvedScope] = {}
+        self._activity = SnapshotActivity("快照预览仍在准备，请等待完成或停止准备后再删除服务器")
 
     async def prepare(self) -> None:
         await self.manager.reap_orphan_dirs()
@@ -79,18 +79,7 @@ class SnapshotPreviews:
         await self.manager.close(preserve_artifacts=preserve_artifacts)
 
     def require_deletable(self, server_id: str) -> None:
-        for task_id, resolved in self._active.items():
-            if isinstance(resolved.scope, GlobalScope) or any(
-                ref.server_id == server_id for ref in resolved.servers
-            ):
-                raise HTTPException(
-                    status_code=423,
-                    detail={
-                        "code": "snapshot_task_active",
-                        "task_id": task_id,
-                        "message": "快照预览仍在准备，请等待完成或停止准备后再删除服务器",
-                    },
-                )
+        self._activity.require_deletable(server_id)
 
     async def submit(self, scope: SnapshotScope, source_id: str, actor_id: int) -> dict:
         task_id = secrets.token_hex(16)
@@ -98,16 +87,7 @@ class SnapshotPreviews:
         with ExitStack() as stack:
             stack.enter_context(self._snapshots.repository_use.retain([source_id]))
             prepared = await self._planner.prepare(scope)
-            admission = get_server_write_admission()
-            stack.enter_context(
-                admission.write_global()
-                if isinstance(scope, GlobalScope)
-                else admission.write(
-                    [ref.server_id for ref in prepared.resolved.servers]
-                )
-            )
-            self._active[task_id] = prepared.resolved
-            stack.callback(self._active.pop, task_id, None)
+            self._activity.retain(stack, task_id, prepared.resolved)
             claims = (
                 tuple(
                     ResourceClaim(ResourceKind.MAP_CACHE, ref.server_id)

@@ -242,8 +242,4 @@ async def recover_runtime(runtime: "Runtime") -> None:
     await mark_running_restorations_interrupted()
     async with runtime.database.session_factory() as session:
         await interrupt_running_executions(session)
-    get_task_manager().journal = journal
-    offset = 0
-    while records := await journal.list(limit=1000, offset=offset, origin="task"):
-        get_task_manager().restore_history(records)
-        offset += len(records)
+    await get_task_manager().restore_recent_tasks(journal)

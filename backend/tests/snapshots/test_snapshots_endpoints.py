@@ -2,12 +2,10 @@ import asyncio
 
 from app.config import ResticSettings
 from app.dynamic_config import get_config
-from app.runtime import UNINITIALIZED
 from app.runtime_resources import current_runtime
 from tests.support.runtime import (
     patch_runtime_resource,
     patch_settings,
-    replace_runtime_resource,
 )
 from tests.support.tasks import task_result, wait_task
 
@@ -252,7 +250,7 @@ def mock_snapshot_dependencies_setup(
         # the await doesn't blow up on a bare MagicMock.
         mock_manager.get_all_instances = AsyncMock(return_value=[instance])
 
-        replace_runtime_resource(current_runtime(), "snapshot_commands", UNINITIALIZED)
+        vars(current_runtime()).pop("snapshot_commands", None)
         yield
 
 

@@ -51,7 +51,7 @@ make build
 | DNS/provider scenarios or cleanup | [DNS suite guide](suites/dns/README.md) |
 | World inputs and subprocess interruption | [World suite guide](suites/world/README.md) |
 | Browser journeys | [Browser verification](../frontend-react/docs/browser-tests.md) |
-| Upgrade/checkpoint recovery | [Deployment rehearsal](docs/deployment-rehearsal.md), [release](../docs/release.md) |
+| Database startup and recovery | [Database migrations](../backend/docs/database-migrations.md), [release](../docs/release.md) |
 
 Implementation and coverage details belong in their topic docs. Update these
 instructions only for commands, constraints or reading routes; follow

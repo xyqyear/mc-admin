@@ -11,7 +11,7 @@ from app.runtime_resources import current_runtime
 @pytest.fixture
 async def settings_manager(monkeypatch, db_session_factory):
     manager = create_config_manager(session_factory=db_session_factory)
-    monkeypatch.setattr(current_runtime(), "_config_manager", manager)
+    monkeypatch.setitem(vars(current_runtime()), "config_manager", manager)
     await manager.initialize_all_configs()
     return manager
 

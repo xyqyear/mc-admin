@@ -10,8 +10,7 @@ from sqlalchemy import select
 
 from app.errors import PublicOperationError
 from app.minecraft import DockerMCManager, MCInstance
-from app.operation_admission import ServerWriteAdmission
-from app.operations.coordinator import OperationCoordinator, ResourceClaim, ResourceKind
+from app.operations.coordinator import ResourceClaim, ResourceKind
 from app.servers import port_utils
 from app.servers.crud import create_server_record, mark_server_removed
 from app.servers.lifecycle import (
@@ -39,7 +38,6 @@ async def creation_environment(tmp_path, monkeypatch, db_session_factory):
     root.mkdir()
     manager = DockerMCManager(root)
     set_runtime_resource(monkeypatch, "docker_mc_manager", manager)
-    set_runtime_resource(monkeypatch, 'operation_coordinator', OperationCoordinator(ServerWriteAdmission()))
     monkeypatch.setattr(orchestrators.get_log_monitor(), "start_server", AsyncMock())
     monkeypatch.setattr(orchestrators.get_log_monitor(), "stop_watching", AsyncMock())
     monkeypatch.setattr(orchestrators.get_dns_manager(), "update", AsyncMock())

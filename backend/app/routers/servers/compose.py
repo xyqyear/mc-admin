@@ -4,8 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.schemas import UserPublic
 from app.configuration.api_models import ComposeConfig, RebuildResponse
 
-from ...background_tasks import TaskType, get_task_manager
-from ...configuration.application import check_rebuild_available, rebuild_server_task
+from ...configuration.application import check_rebuild_available, submit_rebuild
 from ...configuration.preparation import ServerConfiguration
 from ...configuration.state import read_configuration_state
 from ...db.database import get_db
@@ -52,14 +51,6 @@ async def update_server_compose(
 
     check_rebuild_available(server_id)
     configuration = ServerConfiguration(compose_config.yaml_content, expected_version=compose_config.expected_version)
-    result = await get_task_manager().submit_durable(
-        task_type=TaskType.SERVER_REBUILD,
-        name=f"重建 {server_id}",
-        task_generator=rebuild_server_task(server_id, configuration),
-        server_id=server_id,
-        cancellable=False,
-        actor_id=_.id,
-        configuration_version=configuration.fingerprint,
-    )
+    task_id = await submit_rebuild(server_id, configuration, actor_id=_.id)
 
-    return RebuildResponse(task_id=result.task_id)
+    return RebuildResponse(task_id=task_id)

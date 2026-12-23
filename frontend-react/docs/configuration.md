@@ -8,7 +8,7 @@ owns version checks, source metadata and staged writes.
 
 ## Contracts and requests
 
-`features/configuration/contracts.ts` and `api.ts` own Compose reads/writes, template snapshot parameters, previews and both mode conversions. `queries.ts` exposes shared query options; read-only template-copy selection uses the same versioned Compose cache with a string selector. `commands.ts` requires an accepted version for every configuration write and only announces task/operation discovery after submission.
+`features/configuration/contracts.ts` and `api.ts` own Compose reads/writes, template snapshot parameters, previews and both mode conversions. `queries.ts` exposes shared query options; read-only template-copy selection uses the same versioned Compose cache with a string selector. `commands.ts` requires an accepted version for every configuration write and refreshes task queries after submission.
 
 ## Editor drafts
 

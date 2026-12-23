@@ -10,5 +10,5 @@ async def snapshot(domain: Literal["restorations", "prune"]) -> list[dict[str, A
     if domain == "restorations":
         active = {task.task_id: task.status.value for task in runtime.task_manager.get_active_tasks()
                   if task.task_type is TaskType.SNAPSHOT_RESTORE}
-        return await RestorationQueries(runtime.session_factory).observation_index(active)
+        return await RestorationQueries(runtime.database.session_factory).observation_index(active)
     return runtime.chunk_prune_service.registry.observation_index()

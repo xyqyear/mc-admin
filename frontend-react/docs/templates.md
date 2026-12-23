@@ -43,7 +43,7 @@ Existing-server variable diff previews use `POST /servers/{id}/template-config/p
 
 All configuration writes and mode conversions send the accepted `expected_version`. Preview/extraction/check responses do not silently replace that accepted version. A conflict retains YAML or variable drafts, shows the original baseline against current remote content plus the intended draft, and requires explicit acceptance before resubmitting. Mode-conversion variables remain intact and the preview/check runs again after acceptance.
 
-Rebuild submission announces task/operation discovery. The authenticated app's operation observer owns business-cache refresh through the feature resource registry after terminal outcomes, including failures with partial changes, regardless of the current page. `RebuildProgressDialog` reports task progress, completion and failure; async `configuration_conflict` failures reopen conflict resolution without losing the draft.
+Rebuild submission refreshes task queries. The authenticated app's operation observer owns business-cache refresh through the feature resource registry after terminal outcomes, including failures with partial changes, regardless of the current page. `RebuildProgressDialog` reports task progress, completion and failure; async `configuration_conflict` failures reopen conflict resolution without losing the draft.
 
 ## Variable values
 

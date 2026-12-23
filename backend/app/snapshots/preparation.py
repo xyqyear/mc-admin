@@ -1,5 +1,6 @@
 """Resolve snapshot targets and protection before preview or mutation."""
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
@@ -10,13 +11,16 @@ from fastapi import HTTPException
 from ..files.resources import path_claims
 from ..operations.context import revalidate_targets
 from ..operations.coordinator import ResourceClaim, ResourceKind
+from ..servers.references import resolve_server_ref
 from ..utils import async_fs
 from ..world.selection import resolve_paths
 from .evidence import snapshot_absence
 from .file_restore import FileRestoreAdapter
 from .models import ResticSnapshot
+from .path_mapping import execution_parent_mappings, mapping_json
 from .protection import SnapshotProtection
-from .restoration_store import SessionFactory
+from .restoration_models import Restoration
+from .restoration_store import RecordedScope, SessionFactory, require_restoration_owner
 from .scopes import (
     GlobalScope,
     PathsScope,
@@ -39,7 +43,6 @@ class PreparedSnapshot:
     missing_parents: tuple[Path, ...]
     history_paths: tuple[Path, ...] | None = None
     from_history: bool = False
-    legacy_world: bool = False
 
     @cached_property
     def paths(self) -> tuple[Path, ...]:
@@ -67,7 +70,6 @@ class SnapshotPlanner:
         retained: Sequence[Path] = (),
         history_paths: tuple[Path, ...] | None = None,
         from_history: bool = False,
-        legacy_world: bool = False,
     ) -> PreparedSnapshot:
         resolved = await resolve_scope(
             scope,
@@ -133,8 +135,85 @@ class SnapshotPlanner:
             tuple(sorted(missing_parents)),
             history_paths,
             from_history,
-            legacy_world,
         )
+
+    async def prepare_rollback(
+        self, original: Restoration, saved: RecordedScope
+    ) -> tuple[PreparedSnapshot, tuple[Path, ...], tuple[Path, ...]]:
+        scope = saved.scope
+        retained = []
+        history_paths = None
+        if isinstance(scope, WorldScope):
+            async with self._sessions() as session:
+                ref = await resolve_server_ref(
+                    session, scope.server_id, servers_root=self._root
+                )
+            require_restoration_owner(original, ref)
+            history_paths = tuple(Path(path) for path in saved.paths or ())
+        else:
+            protection = json.loads(original.protection_json or "{}")
+            retained = [Path(value) for value in protection.get("excluded", [])]
+
+        prepared = await self.prepare(
+            scope, restoring=True, retained=retained, history_paths=history_paths, from_history=True
+        )
+        current = [
+            {"server_id": ref.server_id, "generation": ref.generation}
+            for ref in prepared.resolved.servers
+        ]
+        if (
+            original.binding_issue
+            or json.loads(original.targets_json or "[]") != current
+            or saved.paths != [str(path) for path in prepared.resolved.paths]
+            or saved.mappings != mapping_json(prepared.resolved.mappings)
+        ):
+            raise HTTPException(
+                status_code=409, detail="恢复记录不属于当前路径或服务器实例，无法回滚"
+            )
+
+        evidence = json.loads(original.selection_json)
+        absent = tuple(Path(path) for path in evidence.get("absent_paths", []))
+        absent_parents = tuple(Path(path) for path in evidence.get("absent_parents", []))
+        targets = set(prepared.resolved.paths)
+        for path in absent:
+            if not any(
+                parent in targets for parent in (path, *path.parents)
+            ) or not path.is_relative_to(self._root):
+                raise HTTPException(
+                    status_code=409, detail="恢复记录的缺失范围无效"
+                )
+        for path in absent_parents:
+            if not any(
+                target.is_relative_to(path)
+                for target in prepared.resolved.execution_paths
+            ) or not path.is_relative_to(self._root):
+                raise HTTPException(
+                    status_code=409, detail="恢复记录的缺失范围无效"
+                )
+        parent_mappings = execution_parent_mappings(
+            absent_parents, prepared.resolved.mappings
+        )
+        if evidence.get("absent_parent_mappings") is not None and evidence[
+            "absent_parent_mappings"
+        ] != mapping_json(parent_mappings):
+            raise HTTPException(
+                status_code=409, detail="恢复记录的缺失父目录映射已变化"
+            )
+        claims = set(prepared.claims)
+        for ref in prepared.resolved.servers:
+            claims.update(
+                await path_claims(
+                    ref.project_path,
+                    [
+                        p
+                        for p in absent_parents
+                        if p.is_relative_to(ref.project_path)
+                    ],
+                    server_id=ref.server_id,
+                )
+            )
+        prepared = replace(prepared, claims=tuple(sorted(claims)))
+        return prepared, absent, absent_parents
 
     async def file_admission(
         self, prepared: PreparedSnapshot, source_id: str

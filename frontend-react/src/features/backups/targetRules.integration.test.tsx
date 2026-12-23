@@ -165,11 +165,11 @@ it.each(['snapshot_restore', 'archive_extract', 'server_remove', 'server_create'
   await waitFor(() => expect(client.getQueryData(queryKeys.operations.checkpoint('session'))).toBeTruthy())
   reads.length = 0
   feed.publish(operation('hash', 'archive_hash'))
-  await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.operations.all }) })
+  await waitFor(() => expect(client.getQueryData(queryKeys.operations.checkpoint('session'))).toMatchObject({ cursor: feed.cursor }))
   expect(reads).toEqual([])
   rules = []
   feed.publish(operation('changed', kind))
-  await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.operations.all }) })
+  await waitFor(() => expect(client.getQueryData(queryKeys.operations.checkpoint('session'))).toMatchObject({ cursor: feed.cursor }))
   await waitFor(() => expect(view.result.current.target.data?.allowed).toBe(true))
   expect(reads).toEqual(['alpha'])
 })

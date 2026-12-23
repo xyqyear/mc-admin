@@ -12,7 +12,7 @@ workers. Shutdown drains these workers before closing its serialized Docker
 client/thread and database. First-sample availability and Docker connectivity
 do not gate startup or health. See [monitoring](monitoring.md).
 
-`Runtime(settings, hooks=...)` owns its settings, database engine and session factory, dynamic configuration cache, coordinator/admission state, task manager, event subscriptions, cron scheduler/registry, DNS clients, player producers, login codes and JWT key, map queues, world previews, prune metadata, upload sessions, and application/audit log handlers. Upload maps and locks are created per runtime. Lazily constructed services use typed properties with private caches. A distinct uninitialized sentinel separates resources not yet constructed from disabled optional resources cached as `None`. Tests replace owned cache fields through explicit fixture helpers and restore their exact previous state; engine and session-factory overrides remain independent of the database object.
+`Runtime(settings, hooks=...)` owns its settings, database engine and session factory, dynamic configuration cache, coordinator/admission state, task manager, event subscriptions, cron scheduler/registry, DNS clients, player producers, login codes and JWT key, map queues, world previews, prune metadata, upload sessions, and application/audit log handlers. The runtime constructs a single write-admission object, passes it to the operation coordinator and shares that coordinator with the maintenance lock. Each runtime has its own event bus and upload locks. A cached Database owns the engine and session factory. Tests replace that database before constructing consumers. Optional cached properties can retain a disabled value of `None` without constructing an external client.
 
 ## Configuration paths
 
@@ -20,7 +20,7 @@ do not gate startup or health. See [monitoring](monitoring.md).
 
 ## Composition and context binding
 
-`runtime_factories.py` is the explicit composition root with a concrete constructor for each lazy service. Typed `get_*()` accessors return the corresponding runtime property; no resource registers its factory at import time. Services capture their database, configuration view and adapters during construction. `RuntimeMiddleware` binds a context variable for the full HTTP, WebSocket and SSE execution, and the root lifespan binds the same runtime. Child asyncio tasks and `asyncio.to_thread` inherit that context. `Runtime.bind()` provides the corresponding boundary for tests and CLI work. `current_runtime()` raises outside a bound context. CLI code that acquires application resources must construct, bind and close an explicit runtime. Alembic’s standalone entrypoint can read its own settings without constructing application resources. Tests bind a collection owner separately from each test’s isolated owner. New application code takes explicit dependencies or uses typed accessors at execution boundaries.
+`Runtime` constructs services in typed cached properties. Typed `get_*()` accessors return the corresponding runtime property; no resource registers its factory at import time. Services capture their database, configuration view and adapters during construction. `RuntimeMiddleware` binds a context variable for the full HTTP, WebSocket and SSE execution, and the root lifespan binds the same runtime. Child asyncio tasks and `asyncio.to_thread` inherit that context. `Runtime.bind()` provides the corresponding boundary for tests and CLI work. `current_runtime()` raises outside a bound context. CLI code that acquires application resources must construct, bind and close an explicit runtime. Alembic’s standalone entrypoint can read its own settings without constructing application resources. Tests bind a collection owner separately from each test’s isolated owner. New application code takes explicit dependencies or uses typed accessors at execution boundaries.
 
 ## Tracked execution
 
@@ -34,7 +34,7 @@ commands and subprocess finalization retain their active operation ownership.
 
 ## Startup
 
-Startup closes write admission, acquires the single-writer guard for both SQLite and the managed server directory, migrates the database, loads dynamic configuration, and runs operation recovery. Recovery classifies interrupted work and installs resource blocks; it does not replay commands or infer that incomplete business operations succeeded. The legacy restoration history and task history are reconciled before producers start.
+Startup closes write admission, acquires the single-writer guard for both SQLite and the managed server directory, migrates the database, loads dynamic configuration, and runs operation recovery. Recovery classifies interrupted work and installs resource blocks; it does not replay commands or infer that incomplete business operations succeeded. Recovery reconciles restoration and cron history before producers start. The task manager loads active tasks and recently settled records.
 
 Alembic command execution is serialized within the process because its environment proxy is global even when two apps have different databases. Startup cancellation waits for the migration thread to finish before releasing the writer guard. This library boundary does not serialize normal application requests or separate servers' operations.
 

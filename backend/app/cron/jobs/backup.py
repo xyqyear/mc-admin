@@ -13,6 +13,7 @@ from ...errors import log_safe_error
 from ...logger import get_logger
 from ...minecraft import get_docker_mc_manager
 from ...minecraft.paths import ServerPathError
+from ...operations.coordinator import ResourceClaim, ResourceKind
 from ...snapshots import get_snapshot_service
 from ...snapshots.application import SnapshotMaintenanceConflict, resolve_backup_paths
 from ...snapshots.commands import get_snapshot_commands
@@ -196,6 +197,11 @@ async def _resolve_backup_path(server_id: str | None, path: str | None) -> Path:
     except HTTPException as error:
         raise CronError(str(error.detail), public_message="备份路径无效") from error
     return paths[0]
+
+
+async def global_backup_resources() -> tuple[list[str], list[ResourceClaim]]:
+    instances = await get_docker_mc_manager().get_all_instances()
+    return [instance.get_name() for instance in instances], [ResourceClaim(ResourceKind.FILES)]
 
 
 async def backup_cronjob(context: ExecutionContext):

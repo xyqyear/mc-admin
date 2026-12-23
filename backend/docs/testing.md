@@ -75,9 +75,7 @@ session. Observe committed results through a fresh session, and end read
 transactions before asserting subsequent writes. Tests needing restart,
 multiple databases or special cancellation instrumentation may explicitly own
 additional databases; `tests.support.database.database_at` provides production
-configuration and cleanup even when schema initialization fails. Historical
-migration tests deliberately retain their own pre-upgrade schemas and run real
-migrations instead of using the initialized current-schema fixture.
+configuration and cleanup even when schema initialization fails. Startup tests use disposable SQLite files and the real Alembic entrypoint.
 
 Acquiring a resource and registering its cleanup belong together. Use context
 managers or `try/finally` around setup as well as the yielded body; setup failure
@@ -157,19 +155,6 @@ To review an intended contract change, generate a separate candidate and inspect
 
 ```bash
 uv run python -m tests.support.api_contract --output /tmp/api-contract-candidate.json
-```
-
-## Released database fixture
-
-`tests/contracts/fixtures/releases/v5.3.0.sql` is a synthetic database created by the model and startup migration code archived from release `v5.3.0`, commit `da30f4b033a386dc97ea72254e3ec0a4b0bdab1f`. Its companion JSON records the revision and SQL digest. It includes users, active/removed servers, a template snapshot, player history, an open session, a paused schedule, execution history, a restoration, and dynamic configuration. It contains no production records, usable password hashes, or credentials.
-
-`test_release_upgrade.py` loads that SQL into a disposable database, runs current startup migrations twice, verifies all original row values and IDs, verifies subsequent ID allocation, and reads representative data through the API. This fixture covers that specific released schema. Duplicate-session repair and migration rollback have separate fixtures and tests under `tests/migrations/`.
-
-Regeneration requires the pinned local Git release object and runs the released startup code in an isolated archive; it does not create an old schema by downgrading current metadata:
-
-```bash
-uv run python tests/support/release_fixture.py
-uv run pytest tests/contracts/test_release_upgrade.py
 ```
 
 ## Release qualification and capability audit

@@ -29,10 +29,8 @@ def test_self_check_backup_mod_ids_are_normalized() -> None:
     assert config.backup_mod_ids == ["ftbbackups3", "drivebackupv2"]
 
 
-def test_self_check_legacy_backup_name_patterns_use_default_ids() -> None:
-    config = SelfCheckConfig.model_validate(
-        {"backup_mod_name_patterns": ["ftbbackups", "simple-backups"]}
-    )
+def test_self_check_default_backup_ids() -> None:
+    config = SelfCheckConfig()
 
     assert "ftbbackups" in config.backup_mod_ids
     assert "simplebackups" in config.backup_mod_ids

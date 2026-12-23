@@ -20,13 +20,15 @@ application runtimes because Alembic uses process-global context proxies.
 Cancellation waits for an already started migration thread before releasing the
 installation writer lease. This does not permit multiple production writers.
 
-Supported database states:
+## Supported databases
 
-- **Empty database** — create the current SQLAlchemy metadata with
-  `Base.metadata.create_all()`, then `alembic stamp head`.
-- **Alembic-versioned database** — run `alembic upgrade head`.
-- **Existing unversioned database** — fail startup with a clear error. This
-  state requires manual intervention.
+The baseline is MC Admin v7.2.0, Alembic revision `2026101800`.
+Startup runs `alembic upgrade head` on both empty and versioned databases.
+An empty database uses the frozen SQLite DDL in the baseline. An existing
+v7.2.0 database already has that revision and keeps all its rows, indexes and
+sequences. No restamping or data conversion is required. The baseline has
+no downgrade. Startup rejects earlier or unknown revisions and populated
+databases without Alembic metadata.
 
 ## Alembic Environment
 
@@ -50,31 +52,13 @@ path so commands run on the connection opened by `app.db.migrations`.
 CLI Alembic commands still work without a shared connection; `env.py` creates
 and disposes its own synchronous engine in that case.
 
-## Revision Policy
+## Revision policy
 
-The active migration graph starts at `f2ee81a56fee`, which is the baseline for
-currently supported deployed databases. Earlier historical revisions are not
-part of the active graph.
-
-`f2ee81a56fee` is a full baseline schema snapshot through server template
-support. It keeps the same revision ID as deployed databases already stamped at
-that version, but fresh databases can build the complete baseline directly from
-that one revision.
-
-New revision IDs use a numeric `YYYYMMDDNN` format:
-
-- `YYYYMMDD` is the date the revision is created.
-- `NN` is a two-digit same-day sequence starting at `00`.
-- Example: `2026052400`.
-
-Create future revisions with an explicit ID:
-
-```bash
-uv run alembic revision --rev-id 2026052401 -m "add example table"
-```
-
-Do not rename a revision after it has been included in a release unless every
-database stamped with the old revision is intentionally restamped or migrated.
+Keep the released baseline fixed. Add subsequent changes as Alembic revisions
+with the previous head as parent. Use `YYYYMMDDNN` IDs with a two-digit daily
+sequence starting at 00. Test upgrades from the preceding revision with
+representative rows and verify the resulting business constraints, retained
+history and refusal or recovery after failure.
 
 ## Operational Notes
 
@@ -95,38 +79,9 @@ recovery blocks even when it can connect to the database. Database snapshot
 restoration is a separate controlled recovery and must not overwrite subsequent
 user activity automatically.
 
-## Migration Tests
+## Verification
 
-Each active revision has its own upgrade/downgrade test file under
-`tests/migrations/`, named `test_<revision>_<description>.py`. Tests should
-assert the actual table, column, or index changes introduced by the revision,
-not just the Alembic version stamp.
-
-The baseline revision test compares a fresh `alembic upgrade f2ee81a56fee`
-against a temporary database built from `Base.metadata.create_all()`, stamped at
-head, and downgraded to `f2ee81a56fee`. This keeps the baseline aligned with the
-current model schema without touching any local development database.
-
-`tests/migrations/test_revision_coverage.py` fails when the active Alembic
-graph contains a revision without a matching test filename. Shared migration
-test helpers live in `tests/migrations/helpers.py`.
-
-Startup migration tests stay in `tests/test_startup_migrations.py` and use
-`ensure_database_schema()` so the app lifespan and test path share the same
-migration entry point.
-
-
-## Schema and repair reference
-
-The [schema reference](database-schema.md) records revision-specific data
-contracts and downgrade guards. Read the relevant section before maintenance:
-
-- [Duplicate player sessions](database-schema.md#unique-open-player-sessions): offline preview, reviewed repair and durable evidence.
-- [Server identity](database-schema.md#persistent-server-instance-identity): duplicate-name preflight and retained generations.
-- [Operation journal](database-schema.md#consequential-operation-journal): protected recovery evidence.
-- [Restoration bindings](database-schema.md#restoration-history-bindings) and [unified evidence](database-schema.md#unified-restoration-evidence): rollback identity and scope preservation.
-- [Restart schedules](database-schema.md#name-based-restart-schedules): logical targets and schema-compatible rollback.
-
-Detailed intermediate revisions remain in that reference because deployed
-databases can still enter the migration graph there. They do not redefine
-current application behavior.
+`tests/test_startup_migrations.py` exercises real startup, persisted chat
+cursors and refusal without altering unsupported databases. The deployed
+startup, player and schedule cases verify the [stored invariants](database-schema.md)
+through public APIs after restart.

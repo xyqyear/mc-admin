@@ -20,7 +20,7 @@ from app.snapshots.restoration_models import (
 )
 from app.snapshots.restoration_store import RestorationStore, restoration_binding_issue
 from app.world import ServerOperationLock
-from tests.support.restorations import legacy_world_restoration
+from tests.support.restorations import world_restoration
 
 
 @pytest.fixture
@@ -81,12 +81,11 @@ async def test_rollback_refuses_retired_generation_before_any_snapshot_or_docker
     store = RestorationStore(sessions)
     async with sessions() as session:
         session.add(
-            legacy_world_restoration(
+            world_restoration(
                 "old-restoration",
                 reference,
                 "retained-source",
                 "retained-safety",
-                ["world/poi"],
             )
         )
         await session.commit()
@@ -115,7 +114,7 @@ async def test_rollback_refuses_retired_generation_before_any_snapshot_or_docker
     "generation,issue",
     [(None, None), (None, "generation_uncertain"), (1, "generation_uncertain")],
 )
-async def test_uncertain_legacy_history_is_readable_but_never_authorizes_rollback(
+async def test_uncertain_history_is_readable_but_never_authorizes_rollback(
     identity_case, generation, issue
 ):
     orchestrator, sessions, reference, region, snapshots, docker = identity_case
@@ -133,6 +132,9 @@ async def test_uncertain_legacy_history_is_readable_but_never_authorizes_rollbac
                 status=RestorationStatus.INTERRUPTED,
                 scope_json=json.dumps(
                     {
+                        "version": 2,
+                        "paths": [str(region.parent)],
+                        "mappings": [],
                         "scope": {
                             "kind": "world",
                             "server_id": "survival",
