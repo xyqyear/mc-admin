@@ -7,7 +7,7 @@ Avoid repeated complete validation of unchanged application content while retain
 ## Requirements
 
 ### Requirement: Content-equivalent qualification
-Qualification SHALL identify effective application, test, dependency, build and verification inputs independently of commit identity. Only explicitly designated documentation and release data SHALL be excluded from complete-test identity. Unknown inputs SHALL invalidate reuse. Release data SHALL participate in final artifact identity.
+Qualification SHALL identify effective application, test, dependency, build and verification inputs independently of commit identity. Only designated documentation may be excluded. Unknown inputs and release data changes SHALL invalidate reuse.
 
 #### Scenario: Documentation or merge changes the commit
 - **WHEN** a new commit has identical effective inputs and release data
@@ -28,16 +28,9 @@ Reuse SHALL require complete successful qualification from the trusted coordinat
 - **WHEN** a receipt or archive does not match its trusted run, source, required gates or digest
 - **THEN** publication is rejected
 
-### Requirement: Bounded release-data derivation
-Release-data-only changes SHALL preserve all tested application layers and runtime configuration. The final image SHALL contain the new validated release data and pass actual-image startup and notification checks before qualification. Every derived receipt SHALL identify the original complete qualification and its final checked image.
-
-#### Scenario: Only release notes change
-- **WHEN** release data changes but effective code remains qualified
-- **THEN** only data validation and bounded final-image checks execute, and the published UI shows the new version notes
-
-#### Scenario: Derivation changes executable content
-- **WHEN** a proposed metadata derivation changes another file or runtime setting
-- **THEN** it is rejected and cannot inherit qualification
+#### Scenario: Release notes change
+- **WHEN** a commit changes the bundled release data
+- **THEN** full validation checks the new image, including the displayed version, upgrade notice and acknowledgment
 
 ### Requirement: Unified validation and immutable publication
 Automatic, manual and tag qualification SHALL share a content-based decision path. Equivalent concurrent requests SHALL serialize qualification and recheck available evidence. Tag publication SHALL copy an already qualified final image without rebuilding it. Each target SHALL expose whether evidence was executed or reused and its source run.

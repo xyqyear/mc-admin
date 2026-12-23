@@ -9,6 +9,8 @@ from app.archive import uploads
 from app.background_tasks import get_task_manager
 from app.operations.finalization import finalize
 
+pytestmark = pytest.mark.usefixtures("durable_tasks")
+
 
 def pending_upload(tmp_path: Path) -> uploads.ArchiveUploadSession:
     content = b'completed upload contents'
@@ -117,8 +119,9 @@ async def test_hash_reports_bytes_before_result_and_preserves_digest(tmp_path, m
     assert session.state == 'hashed'
 
 
-async def test_publication_retains_association_and_rejects_cancel_during_copy(tmp_path, monkeypatch):
+async def test_publication_retains_association_and_rejects_cancel_during_copy(tmp_path, monkeypatch, isolated_runtime):
     session = pending_upload(tmp_path)
+    isolated_runtime.settings.archive_path = session.base_path
     async for _ in uploads.iter_archive_upload_sha256_events(session.upload_id):
         pass
     digest = session.server_sha256

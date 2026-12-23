@@ -66,8 +66,8 @@ export interface PopulateServerResponse {
 }
 
 export interface RestartScheduleResponse {
-  registration_status?: RegistrationStatus
-  registration_error?: string | null
+  registration_status: RegistrationStatus
+  registration_error: string | null
   cronjob_id: string;
   server_id: string;
   name: string;

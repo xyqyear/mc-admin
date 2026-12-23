@@ -4,20 +4,14 @@ import io
 import json
 import shutil
 import subprocess
-import sys
-import tarfile
 import zipfile
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
-import yaml
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT))
-candidate = importlib.import_module("scripts.release.candidate")
+from tests.support.oci import candidate, make_candidate
+
 content = importlib.import_module("scripts.release.content")
-metadata = importlib.import_module("scripts.release.metadata")
 reuse = importlib.import_module("scripts.release.reuse")
 
 
@@ -47,24 +41,8 @@ def repository(tmp_path):
 
 def image(directory, source):
     directory.mkdir(exist_ok=True)
-    buffer = io.BytesIO()
-    with tarfile.open(fileobj=buffer, mode="w") as archive:
-        metadata.add(archive, "app/code.py", b"tested application bytes")
-        metadata.add(archive, metadata.IMAGE_PATH, notes())
-    payload = buffer.getvalue()
-    config = metadata.encoded({"architecture": "amd64", "os": "linux", "rootfs": {"type": "layers", "diff_ids": [candidate.digest(payload)]},
-                               "config": {"Cmd": ["run-original"], "Env": ["ORIGINAL=yes"]}})
-    manifest = metadata.encoded({"schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
-                                 "config": {"mediaType": "application/vnd.oci.image.config.v1+json", "digest": candidate.digest(config), "size": len(config)},
-                                 "layers": [{"mediaType": "application/vnd.oci.image.layer.v1.tar", "digest": candidate.digest(payload), "size": len(payload)}]})
-    index = metadata.encoded({"schemaVersion": 2, "manifests": [{"mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": candidate.digest(manifest), "size": len(manifest)}]})
-    with tarfile.open(directory / "application.oci.tar", "w") as archive:
-        metadata.add(archive, "oci-layout", b'{"imageLayoutVersion":"1.0.0"}')
-        metadata.add(archive, "index.json", index)
-        for value in (payload, config, manifest):
-            metadata.add(archive, "blobs/sha256/" + candidate.digest(value)[7:], value)
     (directory / "mc-admin-e2e").write_bytes(b"tested runner")
-    return candidate.capture(directory, source)
+    return make_candidate(directory, b"tested application bytes", source=source)
 
 
 def environment(monkeypatch, root, run="100"):
@@ -74,9 +52,9 @@ def environment(monkeypatch, root, run="100"):
 
 
 def results(mode):
-    required = candidate.REQUIRED_GATES if mode == "full" else {"metadata"} if mode == "metadata" else set()
+    required = candidate.REQUIRED_GATES if mode == "full" else set()
     return {name: {"result": "success" if name == "resolve" or name in required else "skipped"}
-            for name in {"resolve", "metadata", *candidate.REQUIRED_GATES}}
+            for name in {"resolve", *candidate.REQUIRED_GATES}}
 
 
 def qualified(root, directory, monkeypatch):
@@ -115,9 +93,7 @@ def test_docs_and_commit_identity_do_not_change_content_but_release_data_does(re
     assert content.identity(repository) == original
     (repository / content.RELEASE_PATH).write_bytes(notes("1.0.1"))
     commit(repository)
-    changed = content.identity(repository)
-    assert changed["verification"] == original["verification"]
-    assert changed["release"] != original["release"]
+    assert content.identity(repository) != original
 
 
 def test_history_fetch_recovers_commits_outside_the_checkout(repository, tmp_path):
@@ -168,60 +144,24 @@ def test_path_mode_and_deletion_invalidate_identity(repository):
     assert content.identity(repository) != original
 
 
-def test_data_derivation_preserves_code_layers_and_runtime_config(tmp_path):
-    directory = tmp_path / "candidate"
-    image(directory, {"revision": "a" * 40, "dirty": False, "fingerprint": "sha256:" + "b" * 64})
-    source = directory / "application.oci.tar"
-    derived = tmp_path / "derived.tar"
-    metadata.derive(source, derived, notes("1.0.1"))
-    with tarfile.open(source) as before, tarfile.open(derived) as after:
-        _, base_manifest, base_config = metadata.documents(before)
-        _, manifest, config = metadata.documents(after)
-        assert manifest["layers"][:-1] == base_manifest["layers"]
-        assert config["config"] == base_config["config"]
-        for descriptor in base_manifest["layers"]:
-            name = "blobs/sha256/" + descriptor["digest"][7:]
-            assert metadata.read(before, name) == metadata.read(after, name)
-        with tarfile.open(fileobj=io.BytesIO(metadata.read(after, "blobs/sha256/" + manifest["layers"][-1]["digest"][7:]))) as added:
-            assert added.getnames() == [metadata.IMAGE_PATH]
-            assert metadata.read(added, metadata.IMAGE_PATH) == notes("1.0.1")
-    with pytest.raises(ValueError):
-        metadata.verify_derivation(source, derived, notes("1.0.2"))
-    with pytest.raises(ValueError):
-        metadata.verify_derivation(derived, source, notes("1.0.1"))
-
-
-def test_full_then_metadata_then_docs_keep_original_age_and_smoke(repository, tmp_path, monkeypatch):
+def test_docs_reuse_original_image_and_age_but_release_changes_rebuild(repository, tmp_path, monkeypatch):
     base = tmp_path / "base"
     original = qualified(repository, base, monkeypatch)
-    (repository / content.RELEASE_PATH).write_bytes(notes("1.0.1"))
-    commit(repository)
-    environment(monkeypatch, repository, "101")
-    derived = tmp_path / "derived"
-    plan = reuse.resolve(repository, derived, client=History(original, base))
-    assert plan["mode"] == "metadata"
-    item = candidate.verify(derived)
-    smoke = {key: item[key] for key in ("source", "config_digest", "oci_manifest_digest")}
-    smoke.update(kind="browser", owned_cleanup_complete=True)
-    with pytest.raises(ValueError, match="smoke"):
-        reuse.finalize(repository, derived, plan, results("metadata"), "candidate-101")
-    updated = reuse.finalize(repository, derived, plan, results("metadata"), "candidate-101", smoke)
-    assert updated["original"] == original["original"]
     (repository / "README.md").write_text("documentation only")
     commit(repository)
-    environment(monkeypatch, repository, "102")
+    environment(monkeypatch, repository, "101")
     copied = tmp_path / "copied"
-    plan = reuse.resolve(repository, copied, client=History(updated, derived))
+    plan = reuse.resolve(repository, copied, client=History(original, base))
     assert plan["mode"] == "reuse"
-    final = reuse.finalize(repository, copied, plan, results("reuse"), "candidate-102")
+    final = reuse.finalize(repository, copied, plan, results("reuse"), "candidate-101")
     assert final["original"] == original["original"]
-    assert final["data_evidence"] == updated["data_evidence"]
-    assert final["candidate"]["oci_manifest_digest"] == updated["candidate"]["oci_manifest_digest"]
-    assert final["candidate"]["source"]["revision"] != updated["candidate"]["source"]["revision"]
+    assert final["candidate"]["oci_manifest_digest"] == original["candidate"]["oci_manifest_digest"]
+    assert final["candidate"]["source"]["revision"] != original["candidate"]["source"]["revision"]
     reuse.validate_receipt(final, repository)
-    del final["data_evidence"]
-    with pytest.raises(ValueError, match="smoke"):
-        reuse.validate_receipt(final, repository)
+    (repository / content.RELEASE_PATH).write_bytes(notes("1.0.1"))
+    commit(repository)
+    environment(monkeypatch, repository, "102")
+    assert reuse.resolve(repository, tmp_path / "updated", client=History(final, copied))["mode"] == "full"
 
 
 @pytest.mark.parametrize("failure", ["missing", "untrusted", "expired", "force"])
@@ -276,31 +216,10 @@ def test_trust_checks_require_same_repository_workflow_source_attempt_and_succes
         assert not client.trusted_run(source)
 
 
-def test_unified_workflow_routes_keep_full_audits_and_final_metadata_smoke():
-    workflow = yaml.safe_load((ROOT / ".github/workflows/qualification.yml").read_text())
-    jobs = workflow["jobs"]
-    assert set(jobs["qualification"]["needs"]) == {"resolve", "metadata", *candidate.REQUIRED_GATES}
-    for name in candidate.REQUIRED_GATES:
-        assert "mode == 'full'" in jobs[name]["if"]
-    assert jobs["api"]["with"]["qualification"] is True
-    assert jobs["metadata"]["uses"].endswith("/release-metadata.yml")
-    for name in ("static-checks", "backend-tests", "e2e-tests"):
-        events = yaml.safe_load((ROOT / f".github/workflows/{name}.yml").read_text())
-        events = events.get("on", events.get(True))
-        assert "push" not in events and "pull_request" not in events
-    root = yaml.safe_load((ROOT / ".github/workflows/docker-image.yml").read_text())
-    assert root["jobs"]["qualification"]["concurrency"]["queue"] == "max"
-    assert "verification" in root["jobs"]["qualification"]["concurrency"]["group"]
-    smoke = yaml.safe_load((ROOT / ".github/workflows/release-metadata.yml").read_text())
-    diagnostics = next(step for step in smoke["jobs"]["smoke"]["steps"] if step.get("with", {}).get("name") == "release-metadata-results")
-    assert diagnostics["with"]["include-hidden-files"] is True
-    assert diagnostics["with"]["if-no-files-found"] == "error"
-
-
 @pytest.mark.parametrize("data", [b"[]", notes("01.0.0"), json.dumps([json.loads(notes())[0]] * 2).encode()])
-def test_invalid_release_data_cannot_derive_an_image(data):
+def test_invalid_release_data_prevents_qualification(data):
     with pytest.raises(ValueError):
-        metadata.layer(data)
+        content.release_data(data)
 
 
 def test_tag_must_match_displayed_version():

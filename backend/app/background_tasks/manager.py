@@ -149,9 +149,7 @@ class BackgroundTaskManager:
         on_finished: Callable[["OperationState"], Awaitable[None]] | None,
     ) -> SubmitResult:
         if self.journal is None:
-            if on_accepted is not None or on_finished is not None:
-                raise RuntimeError("关联业务历史的任务需要持久化操作日志")
-            return self.submit(task_type=task_type, name=name, task_generator=task_generator, server_id=server_id, cancellable=cancellable, task_id=task_id)
+            raise RuntimeError("持久化任务需要操作日志")
         from ..config import get_settings
         settings = get_settings()
         from ..db.database import get_async_session

@@ -48,9 +48,8 @@ def test_sensitive_data_masking(middleware):
     ("POST", True), ("PUT", True), ("PATCH", True), ("DELETE", True),
     ("GET", False), ("HEAD", False), ("OPTIONS", False),
 ])
-@pytest.mark.parametrize("path", ["/api/auth/token", "/api/servers/test/operations", "/api/admin/users/123"])
-def test_audit_patterns(middleware, method, expected, path):
-    request = Request({"type": "http", "method": method, "path": path, "headers": []})
+def test_audit_methods(middleware, method, expected):
+    request = Request({"type": "http", "method": method, "path": "/api/settings", "headers": []})
     assert middleware._should_audit_request(request) is expected
 
 

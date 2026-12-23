@@ -6,10 +6,6 @@ interface LoadingSpinnerProps {
   fullscreen?: boolean
   inline?: boolean
   height?: string | number
-  /** @deprecated ignored - kept for backward compatibility during migration */
-  size?: string
-  /** @deprecated ignored - kept for backward compatibility during migration */
-  tip?: string
 }
 
 export const LoadingSpinner = ({

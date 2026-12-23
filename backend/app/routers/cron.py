@@ -20,7 +20,7 @@ from ..cron.api_models import (
     SelfCheckCronJobInput,
     UpdateCronJobRequest,
 )
-from ..cron.errors import cron_error_message
+from ..cron.errors import CronConflict, CronError, CronNotFound, cron_error_message
 from ..dependencies import get_current_user
 from ..errors import log_safe_error
 from ..http_validation import ValidationIssue, ValidationRoute
@@ -52,7 +52,7 @@ class CronRoute(ValidationRoute):
 
     def validation_message(self, error: ValidationIssue) -> str:
         cause = error.get("ctx", {}).get("error")
-        if isinstance(cause, ValueError) and "cron_public_message" in vars(cause):
+        if isinstance(cause, CronError):
             return cron_error_message(cause)
         return super().validation_message(error)
 
@@ -60,20 +60,14 @@ class CronRoute(ValidationRoute):
 router = APIRouter(prefix="/cron", tags=["cron"], route_class=CronRoute)
 
 
-def _cron_value_error_status(error: ValueError) -> int:
-    message = str(error).lower()
-    if "not found" in message or "不存在" in message:
-        return http_status.HTTP_404_NOT_FOUND
-    if (
-        "cannot" in message
-        or "already" in message
-        or "not active" in message
-        or "不能" in message
-        or "已" in message
-        or "未处于运行中" in message
-    ):
-        return http_status.HTTP_409_CONFLICT
-    return http_status.HTTP_400_BAD_REQUEST
+def _cron_failure(error: ValueError) -> HTTPException:
+    if isinstance(error, CronNotFound):
+        status = http_status.HTTP_404_NOT_FOUND
+    elif isinstance(error, CronConflict):
+        status = http_status.HTTP_409_CONFLICT
+    else:
+        status = http_status.HTTP_400_BAD_REQUEST
+    return HTTPException(status_code=status, detail=cron_error_message(error))
 
 
 @router.get("/registered", response_model=list[RegisteredCronJobResponse])
@@ -166,21 +160,10 @@ async def create_cronjob(
     Creates a new scheduled cron job with the specified parameters.
     """
     logger = get_logger()
-    # Validate that the identifier is registered
-    schema_cls = get_cron_registry().get_schema_class(request.identifier)
-    if not schema_cls:
-        raise HTTPException(
-            status_code=http_status.HTTP_400_BAD_REQUEST,
-            detail="定时任务类型未注册",
-        )
-
-    params = request.params
-
-    # Create the cron job
     try:
         cronjob_id = await get_cron_manager().create_cronjob(
             identifier=request.identifier,
-            params=params,
+            params=request.params,
             cron=request.cron,
             cronjob_id=request.cronjob_id,
             name=request.name,
@@ -188,10 +171,7 @@ async def create_cronjob(
         )
         return {"cronjob_id": cronjob_id, "message": "定时任务创建成功"}
     except ValueError as e:
-        raise HTTPException(
-            status_code=_cron_value_error_status(e),
-            detail=cron_error_message(e),
-        )
+        raise _cron_failure(e) from e
     except Exception as e:  # noqa: BLE001 - unexpected creation errors retain a safe HTTP 500 response
         log_safe_error(e, "Cron creation failed", logger=logger)
         raise HTTPException(
@@ -243,32 +223,18 @@ async def update_cronjob(
     Updates the configuration of an existing cron job.
     """
     logger = get_logger()
-    # Validate that the identifier is registered
-    schema_cls = get_cron_registry().get_schema_class(request.identifier)
-    if not schema_cls:
-        raise HTTPException(
-            status_code=http_status.HTTP_400_BAD_REQUEST,
-            detail="定时任务类型未注册",
-        )
-
-    params = request.params
-
-    # Update the cron job
     try:
         await get_cron_manager().update_cronjob(
             cronjob_id=cronjob_id,
             identifier=request.identifier,
-            params=params,
+            params=request.params,
             cron=request.cron,
             name=request.name,
             second=request.second,
         )
         return {"message": "定时任务更新成功"}
     except ValueError as e:
-        raise HTTPException(
-            status_code=_cron_value_error_status(e),
-            detail=cron_error_message(e),
-        )
+        raise _cron_failure(e) from e
     except Exception as e:  # noqa: BLE001 - unexpected update errors retain a safe HTTP 500 response
         log_safe_error(e, "Cron update failed", logger=logger)
         raise HTTPException(
@@ -287,10 +253,7 @@ async def pause_cronjob(cronjob_id: str, _: UserPublic = Depends(get_current_use
     try:
         await get_cron_manager().pause_cronjob(cronjob_id)
     except ValueError as e:
-        raise HTTPException(
-            status_code=_cron_value_error_status(e),
-            detail=cron_error_message(e),
-        )
+        raise _cron_failure(e) from e
     return {"message": "定时任务已暂停"}
 
 
@@ -304,10 +267,7 @@ async def resume_cronjob(cronjob_id: str, _: UserPublic = Depends(get_current_us
     try:
         await get_cron_manager().resume_cronjob(cronjob_id)
     except ValueError as e:
-        raise HTTPException(
-            status_code=_cron_value_error_status(e),
-            detail=cron_error_message(e),
-        )
+        raise _cron_failure(e) from e
     return {"message": "定时任务已恢复"}
 
 
@@ -322,10 +282,7 @@ async def cancel_cronjob(cronjob_id: str, _: UserPublic = Depends(get_current_us
     try:
         await get_cron_manager().cancel_cronjob(cronjob_id)
     except ValueError as e:
-        raise HTTPException(
-            status_code=_cron_value_error_status(e),
-            detail=cron_error_message(e),
-        )
+        raise _cron_failure(e) from e
     return {"message": "定时任务已取消"}
 
 
@@ -341,10 +298,7 @@ async def get_cronjob_executions(
     try:
         executions = await get_cron_manager().get_execution_history(cronjob_id, limit)
     except ValueError as e:
-        raise HTTPException(
-            status_code=_cron_value_error_status(e),
-            detail=cron_error_message(e),
-        )
+        raise _cron_failure(e) from e
 
     return [
         CronJobExecutionResponse(
@@ -372,7 +326,7 @@ async def get_cronjob_next_run_time(
     try:
         next_run_time = await get_cron_manager().get_next_run_time(cronjob_id)
     except ValueError as e:
-        raise HTTPException(status_code=_cron_value_error_status(e), detail=cron_error_message(e))
+        raise _cron_failure(e) from e
 
     if next_run_time is None:
         raise HTTPException(

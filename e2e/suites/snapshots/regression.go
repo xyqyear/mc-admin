@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,23 +24,6 @@ func updateConfig(ctx context.Context, client *api.Client, mutate func(map[strin
 	}
 	mutate(config)
 	return client.JSON(ctx, "PUT", "/api/settings/snapshots", config, nil, 200)
-}
-
-func checkSnapshotIDs(actual, expected []string) error {
-	if len(actual) != len(expected) {
-		return fmt.Errorf("snapshot listing returned %d identities, expected %d", len(actual), len(expected))
-	}
-	wanted := make(map[string]bool, len(expected))
-	for _, id := range expected {
-		wanted[id] = true
-	}
-	for _, id := range actual {
-		if !wanted[id] {
-			return fmt.Errorf("snapshot listing returned unexpected or duplicate ID %q", id)
-		}
-		delete(wanted, id)
-	}
-	return nil
 }
 
 func repository(ctx context.Context, t *engine.Scope) error {
@@ -181,8 +165,11 @@ func repository(ctx context.Context, t *engine.Scope) error {
 		for _, snapshot := range listed.Snapshots {
 			actual = append(actual, snapshot.ID)
 		}
-		if err = checkSnapshotIDs(actual, query.ids); err != nil {
-			return fmt.Errorf("snapshot coverage listing %q: %w", query.suffix, err)
+		want := slices.Clone(query.ids)
+		slices.Sort(actual)
+		slices.Sort(want)
+		if !slices.Equal(actual, want) {
+			return fmt.Errorf("snapshot coverage listing %q returned %v, expected %v", query.suffix, actual, want)
 		}
 	}
 	if err = client.JSON(ctx, "POST", "/api/snapshots/previews", map[string]any{"source_snapshot_id": globalSnapshotID, "scope": map[string]any{"kind": "paths", "server_id": id, "paths": []string{"world/protected.txt"}}}, nil, 400); err != nil {

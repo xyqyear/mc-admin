@@ -74,17 +74,8 @@ class GitHubHistory:
         return result.stdout
 
     def artifacts(self, component: str) -> list[dict[str, Any]]:
-        values = []
-        for page in range(1, 4):
-            query = urlencode({"name": f"timing-history-{component}", "per_page": 100, "page": page})
-            response = json.loads(self.api(f"repos/{self.repository}/actions/artifacts?{query}"))
-            batch = response["artifacts"]
-            if not isinstance(batch, list):
-                raise TypeError("Invalid timing artifact inventory")
-            values.extend(batch)
-            if len(batch) < 100:
-                break
-        return values
+        query = urlencode({"name": f"timing-history-{component}", "per_page": 10})
+        return json.loads(self.api(f"repos/{self.repository}/actions/artifacts?{query}"))["artifacts"]
 
     def download(self, artifact: dict[str, Any]) -> dict[str, Any]:
         identity = artifact["id"]

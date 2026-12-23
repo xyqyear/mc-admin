@@ -8,10 +8,9 @@ const labels: Record<RegistrationStatus, string> = {
 }
 
 export function CronRegistrationStatus({ status, error }: {
-  status?: RegistrationStatus
+  status: RegistrationStatus
   error?: string | null
 }) {
-  if (!status) return null
   return <div className={status === 'failed' ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
     <span>{labels[status]}</span>
     {error && <p>{error}</p>}

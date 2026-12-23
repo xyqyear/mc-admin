@@ -14,11 +14,7 @@ pnpm exec vitest run src/features/backups/preview.integration.test.tsx
 pnpm exec vitest run <related-file> -t '<related test name>'
 ```
 
-`pnpm test` runs the complete architecture suite before Vitest, so passing it a
-file does not make it a targeted local command. `pnpm test:architecture` and
-unfiltered `pnpm test:browser` are also full-suite CI entry points. Related
-architecture cases require explicit test-name selection. Do not reconstruct a
-full suite through batches or agents. Documentation-only edits need no local tests.
+`pnpm test` runs Vitest. Use explicit files locally. Full suites run in CI.
 
 Keep lint, TypeScript, import-boundary and build checks appropriate to code
 changes. Generated-contract validation needs backend uv dependencies; see
@@ -61,7 +57,7 @@ including interval-based recovery after a failed task read.
 
 The tests use real QueryClient caches and MSW HTTP boundaries. Coverage includes file filtering/drafts/partial batches, prune availability and late rejection, shared world URL selection, task disconnection/reconnection, accepted cancellation while observation still reports running, ready-preview disposal, old-generation history guards and off-page partial-write completion. Server controls retain their status-specific availability and stay blocked by an active task until the maintenance projection clears.
 
-`app/overview/queries.integration.test.tsx` verifies cross-page fresh-cache reuse, shared invalidation and stopped-server gating through real MSW endpoints. Player integration tests verify initial cached names, shared-cache updates before rerender, stable map identities under UUID normalization, and streamed updates reaching both single-profile and map observers. Schedule integration tests keep active-but-unregistered jobs visible, retry registration, refresh the server card and read older responses without the optional fields.
+`app/overview/queries.integration.test.tsx` verifies cross-page fresh-cache reuse, shared invalidation and stopped-server gating through real MSW endpoints. Player integration tests verify initial cached names, shared-cache updates before rerender, stable map identities under UUID normalization, and streamed updates reaching both single-profile and map observers. Schedule integration tests keep active-but-unregistered jobs visible, retry registration and refresh the server card.
 
 DNS integration tests exercise degraded/unknown and empty desired states, update availability, visible partial provider writes after an overall failure, and refresh failures without false success feedback.
 

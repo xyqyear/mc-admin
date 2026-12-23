@@ -49,14 +49,6 @@ it('keeps an active failed schedule visible, retries registration, and refreshes
   await screen.findByText('下次执行:')
 })
 
-it('keeps old responses readable without claiming a registration failure', async () => {
-  delete job.registration_status; delete job.registration_error
-  render(<TestProviders client={client}><ScheduleCard /></TestProviders>)
-  await screen.findByText('已启用')
-  expect(screen.queryByText('注册失败，暂未调度')).toBeNull()
-  await screen.findByText('下次执行:')
-})
-
 it('creates a managed server restart schedule and opens its actual target independently of the display name', async () => {
   job = { ...job, name: '凌晨维护窗口', managed_purpose: 'restart', registration_status: 'registered', registration_error: null }
   let created = false

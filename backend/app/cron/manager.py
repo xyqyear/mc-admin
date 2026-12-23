@@ -23,7 +23,7 @@ from ..operations.journal_types import TERMINAL_STATES, OperationState
 from ..runtime_resources import current_runtime
 from ..servers.references import resolve_server_ref
 from . import crud
-from .errors import cron_error_message, cron_value_error
+from .errors import CronConflict, CronError, CronNotFound, cron_error_message
 from .models import CronJob
 from .registration import definition_version, retained_params
 from .registry import get_cron_registry
@@ -96,9 +96,9 @@ class CronManager:
     ) -> str:
         registration = get_cron_registry().get_cronjob(identifier)
         if not registration:
-            raise cron_value_error(f"定时任务类型 '{identifier}' 未注册", public_message='定时任务类型未注册')
+            raise CronError(f"定时任务类型 '{identifier}' 未注册", public_message='定时任务类型未注册')
         if registration.is_system and not is_system:
-            raise cron_value_error(f"系统定时任务类型 '{identifier}' 不能手动创建", public_message='系统定时任务类型不能手动创建')
+            raise CronConflict(f"系统定时任务类型 '{identifier}' 不能手动创建", public_message='系统定时任务类型不能手动创建')
 
         if cronjob_id is None:
             cronjob_id = f"{identifier}_{secrets.token_urlsafe(8)}"
@@ -111,7 +111,7 @@ class CronManager:
             if existing:
                 self._validate_managed_type(existing, identifier)
                 if existing.is_system and existing.identifier != identifier:
-                    raise cron_value_error("系统定时任务不能修改任务类型")
+                    raise CronConflict("系统定时任务不能修改任务类型")
                 await crud.update_cronjob(
                     session, cronjob_id, identifier=identifier, name=cronjob_name,
                     cron=cron, second=second, params_json=params.model_dump_json(),
@@ -131,13 +131,13 @@ class CronManager:
     @staticmethod
     def _validate_managed_type(job: CronJob, identifier: str) -> None:
         if job.managed_purpose == "restart" and identifier != "restart_server":
-            raise cron_value_error("受管重启计划不能修改任务类型；请另建独立定时任务")
+            raise CronConflict("受管重启计划不能修改任务类型；请另建独立定时任务")
 
     async def create_managed_restart_schedule(
         self, server_id: str, params: BaseConfigSchema, cron: str, name: str,
     ) -> str:
         if getattr(params, "server_id", None) != server_id:
-            raise cron_value_error("重启计划参数与目标服务器名称不一致")
+            raise CronError("重启计划参数与目标服务器名称不一致")
         async with self._configuration_lock:
             async with get_async_session() as session:
                 existing = await crud.get_managed_restart_cronjob(session, server_id)
@@ -158,7 +158,7 @@ class CronManager:
     ) -> None:
         async with self._configuration_lock:
             if not get_cron_registry().is_registered(identifier):
-                raise cron_value_error(f"定时任务类型 '{identifier}' 未注册", public_message='定时任务类型未注册')
+                raise CronError(f"定时任务类型 '{identifier}' 未注册", public_message='定时任务类型未注册')
 
             self._build_cron_trigger(cron, second)
 
@@ -166,12 +166,12 @@ class CronManager:
                 existing = await crud.get_cronjob(session, cronjob_id)
 
                 if not existing:
-                    raise cron_value_error(f"定时任务 '{cronjob_id}' 不存在", public_message='定时任务不存在')
+                    raise CronNotFound(f"定时任务 '{cronjob_id}' 不存在", public_message='定时任务不存在')
 
                 self._validate_managed_type(existing, identifier)
 
                 if existing.is_system and existing.identifier != identifier:
-                    raise cron_value_error("系统定时任务不能修改任务类型")
+                    raise CronConflict("系统定时任务不能修改任务类型")
 
                 current_status = existing.status
 
@@ -200,13 +200,13 @@ class CronManager:
                 cronjob_row = await crud.get_cronjob(session, cronjob_id)
 
                 if not cronjob_row:
-                    raise cron_value_error(f"定时任务 '{cronjob_id}' 不存在", public_message='定时任务不存在')
+                    raise CronNotFound(f"定时任务 '{cronjob_id}' 不存在", public_message='定时任务不存在')
 
                 if cronjob_row.is_system:
-                    raise cron_value_error(f"系统定时任务 '{cronjob_id}' 不能暂停", public_message='系统定时任务不能暂停')
+                    raise CronConflict(f"系统定时任务 '{cronjob_id}' 不能暂停", public_message='系统定时任务不能暂停')
 
                 if not cronjob_row.status == CronJobStatus.ACTIVE:
-                    raise cron_value_error(f"定时任务 '{cronjob_id}' 未处于运行中，不能暂停", public_message='定时任务未处于运行中，不能暂停')
+                    raise CronConflict(f"定时任务 '{cronjob_id}' 未处于运行中，不能暂停", public_message='定时任务未处于运行中，不能暂停')
 
                 await crud.update_cronjob(
                     session, cronjob_id, status=CronJobStatus.PAUSED
@@ -222,14 +222,14 @@ class CronManager:
                 cronjob_row = await crud.get_cronjob(session, cronjob_id)
 
                 if not cronjob_row:
-                    raise cron_value_error(f"定时任务 '{cronjob_id}' 不存在", public_message='定时任务不存在')
+                    raise CronNotFound(f"定时任务 '{cronjob_id}' 不存在", public_message='定时任务不存在')
 
                 if cronjob_row.status == CronJobStatus.ACTIVE and self.scheduler.get_job(cronjob_id) is not None and cronjob_id not in self._registration_errors:
-                    raise cron_value_error(f"定时任务 '{cronjob_id}' 已在运行中", public_message='定时任务已在运行中')
+                    raise CronConflict(f"定时任务 '{cronjob_id}' 已在运行中", public_message='定时任务已在运行中')
 
                 schema_cls = get_cron_registry().get_schema_class(cronjob_row.identifier)
                 if not schema_cls:
-                    raise cron_value_error(f"定时任务类型 '{cronjob_row.identifier}' 未注册", public_message='定时任务类型未注册')
+                    raise CronError(f"定时任务类型 '{cronjob_row.identifier}' 未注册", public_message='定时任务类型未注册')
 
                 params = schema_cls.model_validate_json(cronjob_row.params_json)
                 self._build_cron_trigger(cronjob_row.cron, cronjob_row.second)
@@ -250,13 +250,13 @@ class CronManager:
                 cronjob_row = await crud.get_cronjob(session, cronjob_id)
 
                 if not cronjob_row:
-                    raise cron_value_error(f"定时任务 '{cronjob_id}' 不存在", public_message='定时任务不存在')
+                    raise CronNotFound(f"定时任务 '{cronjob_id}' 不存在", public_message='定时任务不存在')
 
                 if cronjob_row.is_system:
-                    raise cron_value_error(f"系统定时任务 '{cronjob_id}' 不能取消", public_message='系统定时任务不能取消')
+                    raise CronConflict(f"系统定时任务 '{cronjob_id}' 不能取消", public_message='系统定时任务不能取消')
 
                 if cronjob_row.status == CronJobStatus.CANCELLED:
-                    raise cron_value_error(f"定时任务 '{cronjob_id}' 已取消", public_message='定时任务已取消')
+                    raise CronConflict(f"定时任务 '{cronjob_id}' 已取消", public_message='定时任务已取消')
 
                 await crud.update_cronjob(
                     session, cronjob_id, status=CronJobStatus.CANCELLED
@@ -332,7 +332,7 @@ class CronManager:
             cronjob_row = await crud.get_cronjob(session, cronjob_id)
 
             if not cronjob_row:
-                raise cron_value_error(f"定时任务 '{cronjob_id}' 不存在", public_message='定时任务不存在')
+                raise CronNotFound(f"定时任务 '{cronjob_id}' 不存在", public_message='定时任务不存在')
 
             executions = await crud.get_execution_history(
                 session, cronjob_id, limit
@@ -357,18 +357,18 @@ class CronManager:
             cronjob_row = await crud.get_cronjob(session, cronjob_id)
 
             if not cronjob_row:
-                raise cron_value_error(f"定时任务 '{cronjob_id}' 不存在", public_message='定时任务不存在')
+                raise CronNotFound(f"定时任务 '{cronjob_id}' 不存在", public_message='定时任务不存在')
 
             if cronjob_row.status != CronJobStatus.ACTIVE:
-                raise cron_value_error(f"定时任务 '{cronjob_id}' 未处于运行中", public_message='定时任务未处于运行中')
+                raise CronConflict(f"定时任务 '{cronjob_id}' 未处于运行中", public_message='定时任务未处于运行中')
 
         scheduler_job = self.scheduler.get_job(cronjob_id)
         if scheduler_job is None:
-            raise cron_value_error(f"调度器中不存在定时任务 '{cronjob_id}'", public_message='定时任务不存在')
+            raise CronNotFound(f"调度器中不存在定时任务 '{cronjob_id}'", public_message='定时任务不存在')
         if cronjob_id in self._registration_errors or scheduler_job.kwargs.get("definition_token") != definition_version(
             cronjob_row.identifier, cronjob_row.params_json, cronjob_row.cron, cronjob_row.second,
         ):
-            raise cron_value_error("定时任务未成功注册，不能提供下次运行时间")
+            raise CronConflict("定时任务未成功注册，不能提供下次运行时间")
 
         return getattr(scheduler_job, "next_run_time", None)
 
@@ -384,7 +384,7 @@ class CronManager:
 
         cronjob_registration = get_cron_registry().get_cronjob(identifier)
         if not cronjob_registration:
-            raise cron_value_error(f"定时任务类型 '{identifier}' 未注册", public_message='定时任务类型未注册')
+            raise CronError(f"定时任务类型 '{identifier}' 未注册", public_message='定时任务类型未注册')
 
         cronjob_function = cronjob_registration.function
 
@@ -410,7 +410,7 @@ class CronManager:
     ) -> CronTrigger:
         cron_parts = cron.strip().split()
         if len(cron_parts) != 5:
-            raise cron_value_error("Cron 表达式必须包含 5 个字段（分钟 小时 日期 月份 星期）")
+            raise CronError("Cron 表达式必须包含 5 个字段（分钟 小时 日期 月份 星期）")
 
         return CronTrigger(
             second=second,
@@ -582,9 +582,9 @@ class CronManager:
                 continue
 
             if registration.default_cron is None:
-                raise cron_value_error(f"系统定时任务 '{identifier}' 必须定义默认 Cron 表达式", public_message='系统定时任务必须定义默认 Cron 表达式')
+                raise CronError(f"系统定时任务 '{identifier}' 必须定义默认 Cron 表达式", public_message='系统定时任务必须定义默认 Cron 表达式')
             if registration.default_params is None:
-                raise cron_value_error(f"系统定时任务 '{identifier}' 必须定义默认参数", public_message='系统定时任务必须定义默认参数')
+                raise CronError(f"系统定时任务 '{identifier}' 必须定义默认参数", public_message='系统定时任务必须定义默认参数')
 
             cronjob_id = f"system:{identifier}"
             async with get_async_session() as session:
@@ -611,7 +611,7 @@ class CronManager:
                     continue
 
                 if existing.identifier != identifier:
-                    raise cron_value_error(f"系统定时任务 '{cronjob_id}' 的任务类型是 "
+                    raise CronError(f"系统定时任务 '{cronjob_id}' 的任务类型是 "
                         f"'{existing.identifier}'，期望为 '{identifier}'", public_message='系统定时任务的任务类型与注册定义不一致')
 
                 if not existing.is_system:

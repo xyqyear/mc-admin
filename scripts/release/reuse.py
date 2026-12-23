@@ -12,12 +12,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
-from . import candidate, metadata
+from . import candidate
 from .content import RELEASE_PATH, git, identity, release_data
 
 WORKFLOW = ".github/workflows/docker-image.yml"
 MAX_AGE = timedelta(days=30)
-SCHEMA = 2
+SCHEMA = 3
 
 
 def write(path: Path, value: Any) -> None:
@@ -50,12 +50,10 @@ def ensure_source(root: Path, sha: str) -> bool:
 
 
 def validate_receipt(value: dict[str, Any], root: Path, *, now: datetime | None = None) -> None:
-    if value.get("schema_version") != SCHEMA or value.get("mode") not in {"full", "reuse", "metadata"}:
+    if value.get("schema_version") != SCHEMA or value.get("mode") not in {"full", "reuse"}:
         raise ValueError("Unsupported qualification receipt")
     current = value["producer"]
     sources = {current["sha"], value["original"]["producer"]["sha"]}
-    if value.get("data_evidence"):
-        sources.add(value["data_evidence"]["producer"]["sha"])
     if not all(ensure_source(root, sha) for sha in sources):
         raise OSError("Historical qualification source is unavailable")
     if identity(root, current["sha"]) != value["identity"]:
@@ -66,13 +64,13 @@ def validate_receipt(value: dict[str, Any], root: Path, *, now: datetime | None 
     original = value["original"]
     if original["producer"]["repository"] != current["repository"]:
         raise ValueError("Qualification repository differs")
-    if identity(root, original["producer"]["sha"])["verification"] != value["identity"]["verification"]:
+    if identity(root, original["producer"]["sha"]) != value["identity"]:
         raise ValueError("Original qualification inputs differ")
     candidate.qualify(original["candidate"], {key: {"result": result} for key, result in original["gates"].items()},
                       revision=original["producer"]["sha"])
     if value.get("gates") != original["gates"]:
         raise ValueError("Inherited gate evidence differs")
-    expected_execution = sorted(candidate.REQUIRED_GATES) if value["mode"] == "full" else ["metadata"] if value["mode"] == "metadata" else []
+    expected_execution = sorted(candidate.REQUIRED_GATES) if value["mode"] == "full" else []
     if value.get("executed") != expected_execution or item.get("build_source", item["source"]) != original["candidate"]["source"]:
         raise ValueError("Qualification execution or build provenance differs")
     verified_at = datetime.fromisoformat(original["verified_at"])
@@ -81,13 +79,9 @@ def validate_receipt(value: dict[str, Any], root: Path, *, now: datetime | None 
         raise TimeoutError("Original qualification has expired")
     if value["mode"] == "full" and (original["candidate"] != item or original["producer"] != current):
         raise ValueError("Full qualification origin differs")
-    if item["oci_manifest_digest"] != original["candidate"]["oci_manifest_digest"]:
-        evidence = value.get("data_evidence") or {}
-        smoke = evidence.get("smoke", {})
-        if evidence.get("release") != value["identity"]["release"] or smoke.get("config_digest") != item["config_digest"] or smoke.get("oci_manifest_digest") != item["oci_manifest_digest"] or smoke.get("owned_cleanup_complete") is not True or smoke.get("kind") != "browser":
-            raise ValueError("Metadata qualification lacks final-image smoke evidence")
-        if evidence["producer"]["repository"] != current["repository"] or identity(root, evidence["producer"]["sha"]) != value["identity"] or smoke["source"]["revision"] != evidence["producer"]["sha"]:
-            raise ValueError("Metadata smoke provenance differs")
+    for key in ("oci_manifest_digest", "config_digest", "runner_sha256", "archive_sha256"):
+        if item.get(key) != original["candidate"].get(key):
+            raise ValueError("Candidate differs from the original qualification")
 
 
 class GitHub:
@@ -146,7 +140,6 @@ def restore(client: GitHub, root: Path, content: dict[str, str], directory: Path
         artifacts = client.artifacts(receipt_name(content))
     except OSError:
         return None
-    records = []
     for artifact in sorted(artifacts, key=lambda row: row["id"], reverse=True):
         run = artifact.get("workflow_run", {})
         if str(run.get("id")) == os.environ.get("GITHUB_RUN_ID") or run.get("repository_id") != run.get("head_repository_id"):
@@ -160,22 +153,14 @@ def restore(client: GitHub, root: Path, content: dict[str, str], directory: Path
                 raise ValueError("Receipt differs from its artifact run")
             if not client.trusted_run(source) or not client.trusted_run(value["original"]["producer"]):
                 continue
-            if value.get("data_evidence") and not client.trusted_run(value["data_evidence"]["producer"]):
-                continue
             validate_receipt(value, root)
-            if value["identity"]["verification"] != content["verification"]:
-                raise ValueError("Receipt verification identity differs")
-            records.append(value)
-        except (OSError, TimeoutError):
-            continue
-    records.sort(key=lambda value: value["identity"] == content, reverse=True)
-    for value in records:
-        try:
+            if value["identity"] != content:
+                continue
             artifacts = client.artifacts(value["candidate_artifact"], value["producer"]["run_id"])
             if len(artifacts) != 1:
                 continue
             client.download(artifacts[0], directory, {"application.oci.tar", "candidate.json", "mc-admin-e2e"})
-        except OSError:
+        except (OSError, TimeoutError):
             continue
         if candidate.verify(directory, revision=value["producer"]["sha"]) != value["candidate"]:
             raise ValueError("Restored candidate differs from qualification")
@@ -195,13 +180,8 @@ def resolve(root: Path, directory: Path, *, force_full: bool = False, client: Gi
     previous = restore(client or GitHub(os.environ["GITHUB_REPOSITORY"]), root, content, directory)
     if previous is None:
         return plan
-    plan.update(mode="reuse" if previous["identity"] == content else "metadata", previous=previous)
-    build_source = previous["candidate"].get("build_source", previous["candidate"]["source"])
-    if plan["mode"] == "metadata":
-        original = directory / "base.oci.tar"
-        (directory / "application.oci.tar").rename(original)
-        metadata.derive(original, directory / "application.oci.tar", data)
-        original.unlink()
+    plan.update(mode="reuse", previous=previous)
+    build_source = previous["original"]["candidate"]["source"]
     item = candidate.capture(directory, source)
     item["build_source"] = build_source
     write(directory / "candidate.json", item)
@@ -209,13 +189,12 @@ def resolve(root: Path, directory: Path, *, force_full: bool = False, client: Gi
     return plan
 
 
-def finalize(root: Path, directory: Path, plan: dict[str, Any], needs: dict[str, Any], artifact: str,
-             smoke: dict[str, Any] | None = None) -> dict[str, Any]:
+def finalize(root: Path, directory: Path, plan: dict[str, Any], needs: dict[str, Any], artifact: str) -> dict[str, Any]:
     mode = plan["mode"]
-    expected = {"resolve", "candidate", "static", "backend", "api", "browser", "metadata"}
+    expected = {"resolve", *candidate.REQUIRED_GATES}
     if set(needs) != expected or needs["resolve"].get("result") != "success":
         raise ValueError("Qualification workflow evidence is incomplete")
-    required = candidate.REQUIRED_GATES if mode == "full" else {"metadata"} if mode == "metadata" else set()
+    required = candidate.REQUIRED_GATES if mode == "full" else set()
     if any(needs[name].get("result") != ("success" if name in required else "skipped") for name in expected - {"resolve"}):
         raise ValueError("Qualification route did not finish successfully")
     item = candidate.verify(directory, revision=plan["source"]["revision"])
@@ -231,13 +210,9 @@ def finalize(root: Path, directory: Path, plan: dict[str, Any], needs: dict[str,
         if item != plan["prepared_candidate"]:
             raise ValueError("Prepared candidate changed before qualification")
         original = previous["original"]
-    if mode == "metadata" and (smoke is None or smoke.get("source") != item["source"]):
-        raise ValueError("Metadata smoke source differs from the target")
-    data_evidence = ({"release": plan["identity"]["release"], "producer": current, "smoke": smoke}
-                     if mode == "metadata" else plan.get("previous", {}).get("data_evidence"))
     value = {"schema_version": SCHEMA, "mode": mode, "identity": plan["identity"], "producer": current,
              "candidate": item, "candidate_artifact": artifact, "original": original, "gates": original["gates"],
-             "executed": sorted(required), "data_evidence": data_evidence}
+             "executed": sorted(required)}
     if mode != "full":
         value["reused_from"] = plan["previous"]["producer"]
         value["base_manifest_digest"] = plan["previous"]["candidate"]["oci_manifest_digest"]
@@ -255,7 +230,6 @@ def main() -> None:
     parser.add_argument("--force-full", action="store_true")
     parser.add_argument("--resolution", type=Path)
     parser.add_argument("--needs", type=Path)
-    parser.add_argument("--smoke", type=Path)
     parser.add_argument("--artifact")
     parser.add_argument("--receipt", type=Path)
     args = parser.parse_args()
@@ -270,7 +244,7 @@ def main() -> None:
         if args.directory is None or args.resolution is None or args.needs is None or args.artifact is None:
             parser.error("finalize requires candidate, resolution, needs and artifact")
         value = finalize(args.root, args.directory, json.loads(args.resolution.read_text()), json.loads(args.needs.read_text()),
-                         args.artifact, json.loads(args.smoke.read_text()) if args.smoke else None)
+                         args.artifact)
     else:
         if args.receipt is None or args.directory is None:
             parser.error("verify requires --receipt and --directory")
@@ -287,11 +261,11 @@ def main() -> None:
     if args.github_output:
         with args.github_output.open("a") as output:
             content = value.get("identity", value)
-            output.write(f"verification={content['verification']}\nrelease={content['release']}\n")
+            output.write(f"verification={content['verification']}\n")
             output.write(f"receipt={receipt_name(content)}\n")
             if "mode" in value:
                 output.write(f"mode={value['mode']}\n")
-    print(json.dumps({key: value[key] for key in ("mode", "identity", "producer", "original", "verification", "release") if key in value}))
+    print(json.dumps({key: value[key] for key in ("mode", "identity", "producer", "original", "verification") if key in value}))
 
 
 if __name__ == "__main__":

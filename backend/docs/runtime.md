@@ -12,7 +12,7 @@ workers. Shutdown drains these workers before closing its serialized Docker
 client/thread and database. First-sample availability and Docker connectivity
 do not gate startup or health. See [monitoring](monitoring.md).
 
-`Runtime(settings, hooks=...)` owns its settings, database engine and session factory, dynamic configuration cache, coordinator/admission state, task manager, event subscriptions, cron scheduler/registry, DNS clients, player producers, login codes and JWT key, map queues, world previews, prune metadata, upload sessions, and application/audit log handlers. Each resource has a concrete typed lazy property and private cache. A distinct uninitialized sentinel separates resources not yet constructed from disabled optional resources cached as `None`. Tests replace owned cache fields through explicit fixture helpers and restore their exact previous state; engine and session-factory overrides remain independent of the database object.
+`Runtime(settings, hooks=...)` owns its settings, database engine and session factory, dynamic configuration cache, coordinator/admission state, task manager, event subscriptions, cron scheduler/registry, DNS clients, player producers, login codes and JWT key, map queues, world previews, prune metadata, upload sessions, and application/audit log handlers. Upload maps and locks are created per runtime. Lazily constructed services use typed properties with private caches. A distinct uninitialized sentinel separates resources not yet constructed from disabled optional resources cached as `None`. Tests replace owned cache fields through explicit fixture helpers and restore their exact previous state; engine and session-factory overrides remain independent of the database object.
 
 ## Configuration paths
 

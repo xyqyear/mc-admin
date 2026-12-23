@@ -100,18 +100,10 @@ jobs:
       source_sha: ${{ inputs.source_sha }}
       candidate_artifact: ${{ needs.candidate.outputs.artifact }}
 
-  metadata:
-    needs: resolve
-    if: needs.resolve.outputs.mode == 'metadata'
-    uses: ./.github/workflows/release-metadata.yml
-    with:
-      source_sha: ${{ inputs.source_sha }}
-      candidate_artifact: ${{ needs.resolve.outputs.artifact }}
-
   qualification:
     name: Finalize qualification
     if: always()
-    needs: [resolve, candidate, static, backend, api, browser, metadata]
+    needs: [resolve, candidate, static, backend, api, browser]
     runs-on: ubuntu-latest
     outputs:
       candidate: ${{ needs.candidate.outputs.artifact || needs.resolve.outputs.artifact }}
@@ -133,24 +125,16 @@ jobs:
         with:
           name: ${{ needs.candidate.outputs.artifact || needs.resolve.outputs.artifact }}
           path: candidate-artifacts
-      - uses: actions/download-artifact@v8
-        if: needs.resolve.outputs.mode == 'metadata'
-        with:
-          name: release-metadata-evidence
-          path: ${{ runner.temp }}/smoke
       - name: Require complete execution or verified inherited evidence
         env:
           REQUIRED_RESULTS: ${{ toJSON(needs) }}
           CANDIDATE_ARTIFACT: ${{ needs.candidate.outputs.artifact || needs.resolve.outputs.artifact }}
-          MODE: ${{ needs.resolve.outputs.mode }}
         run: |
           printf '%s' "$REQUIRED_RESULTS" > "$RUNNER_TEMP/required-results.json"
-          args=()
-          if [ "$MODE" = metadata ]; then args+=(--smoke "$RUNNER_TEMP/smoke/candidate-evidence.json"); fi
           uv run --no-project python -m scripts.release.reuse finalize \
             --directory candidate-artifacts --resolution "$RUNNER_TEMP/resolution/resolution.json" \
             --needs "$RUNNER_TEMP/required-results.json" --artifact "$CANDIDATE_ARTIFACT" \
-            --output qualification.json "${args[@]}"
+            --output qualification.json
           cat qualification.json >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:

@@ -1,7 +1,7 @@
 # Configuration editors and drafts
 
 `features/configuration` owns editing existing-server Compose, template parameters
-and mode conversions. `pages/server/servers/ServerCompose.tsx` is the route adapter.
+and mode conversions. `App.tsx` loads the screen directly.
 Global template definitions/defaults belong to [templates](templates.md), while
 the backend [configuration application](../../backend/docs/configuration.md)
 owns version checks, source metadata and staged writes.

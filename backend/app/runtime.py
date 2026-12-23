@@ -126,10 +126,10 @@ class Runtime:
         self._identity_service: IdentityService | _Uninitialized = UNINITIALIZED
         self._self_check_dependencies: SelfCheckDependencies | _Uninitialized = UNINITIALIZED
         self._self_check_service: SelfCheckService | _Uninitialized = UNINITIALIZED
-        self._archive_upload_sessions: dict[str, ArchiveUploadSession] | _Uninitialized = UNINITIALIZED
-        self._file_upload_sessions: dict[str, UploadSession] | _Uninitialized = UNINITIALIZED
-        self._archive_upload_lock: asyncio.Lock | _Uninitialized = UNINITIALIZED
-        self._server_sync_lock: asyncio.Lock | _Uninitialized = UNINITIALIZED
+        self.archive_upload_sessions: dict[str, ArchiveUploadSession] = {}
+        self.file_upload_sessions: dict[str, UploadSession] = {}
+        self.archive_upload_lock = asyncio.Lock()
+        self.server_sync_lock = asyncio.Lock()
         self.operation_recovery: RecoveryService | None = None
         self.world_restore_stages: set[str] = set()
         self.hooks = hooks or RuntimeHooks()
@@ -386,34 +386,6 @@ class Runtime:
         return self._self_check_service
 
     @property
-    def archive_upload_sessions(self) -> dict[str, ArchiveUploadSession]:
-        if isinstance(self._archive_upload_sessions, _Uninitialized):
-            with self.bind():
-                self._archive_upload_sessions = {}
-        return self._archive_upload_sessions
-
-    @property
-    def file_upload_sessions(self) -> dict[str, UploadSession]:
-        if isinstance(self._file_upload_sessions, _Uninitialized):
-            with self.bind():
-                self._file_upload_sessions = {}
-        return self._file_upload_sessions
-
-    @property
-    def archive_upload_lock(self) -> asyncio.Lock:
-        if isinstance(self._archive_upload_lock, _Uninitialized):
-            with self.bind():
-                self._archive_upload_lock = asyncio.Lock()
-        return self._archive_upload_lock
-
-    @property
-    def server_sync_lock(self) -> asyncio.Lock:
-        if isinstance(self._server_sync_lock, _Uninitialized):
-            with self.bind():
-                self._server_sync_lock = asyncio.Lock()
-        return self._server_sync_lock
-
-    @property
     def scratch_dir(self) -> Path:
         if self._scratch is None:
             self._scratch = Path(tempfile.mkdtemp(prefix="mc-admin-runtime-"))
@@ -613,13 +585,11 @@ class Runtime:
     async def _close_uploads(self) -> None:
         if not self._temporary_cleanup_safe:
             return
-        if not isinstance(self._archive_upload_sessions, _Uninitialized):
+        if self.archive_upload_sessions:
             from .archive.uploads import close_archive_uploads
 
             await close_archive_uploads()
-        sessions = self._file_upload_sessions
-        if not isinstance(sessions, _Uninitialized):
-            sessions.clear()
+        self.file_upload_sessions.clear()
 
     async def _close_scratch(self) -> None:
         if self._scratch is not None and self._scratch_cleanup_safe:

@@ -332,7 +332,7 @@ const CronJobDetailDialog: React.FC<CronJobDetailDialogProps> = ({
                             />
                           </div>
                         </div>
-                        {jobDetail.status.toLowerCase() === 'active' && (!jobDetail.registration_status || jobDetail.registration_status === 'registered') && nextRunTime && (
+                        {jobDetail.status.toLowerCase() === 'active' && jobDetail.registration_status === 'registered' && nextRunTime && (
                           <div>
                             <span className="text-sm font-medium">下次运行:</span>
                             <div className="mt-1">

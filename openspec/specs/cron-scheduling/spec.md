@@ -90,3 +90,15 @@ The system SHALL reject malformed weekday expressions, numeric values outside `0
 - **WHEN** a user submits weekday field `5-1`
 - **THEN** the request fails with a cron validation error
 - **AND** no active schedule is created from the invalid expression
+
+### Requirement: Consistent schedule responses
+
+The API SHALL report registration status and a nullable registration error. Job identifiers SHALL NOT affect error classification.
+
+#### Scenario: An existing paused job is paused again
+- **WHEN** its ID contains text suggesting a missing job
+- **THEN** the API returns conflict (409) and leaves the job paused
+
+#### Scenario: A restart plan is reloaded
+- **WHEN** a user saves and retrieves a plan with a fixed hour and minute
+- **THEN** both responses show the same zero-padded time and preserve the Cron expression

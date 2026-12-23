@@ -14,8 +14,7 @@ from typing import (
 
 import httpx2
 
-from ..operations.finalization import finalize
-from .planning import RouteDiff, diff_routes
+from .planning import RouteDiff
 
 
 class RoutePoseDataT(TypedDict):
@@ -113,14 +112,6 @@ class MCRouterClient:
                     raise result
         if failures:
             raise ExceptionGroup("MC Router 部分路由更新失败，请重试", failures)
-
-    async def override_routes(self, routes: RoutesT):
-        """Reconcile route differences without disturbing unchanged routes."""
-        current = await self.get_routes()
-        await finalize(self.apply_diff(diff_routes(current, routes)))
-
-    async def get_routes_diff(self, target_routes: RoutesT) -> dict:
-        return diff_routes(await self.get_routes(), target_routes).as_dict()
 
     async def close(self):
         """Clean up the client"""

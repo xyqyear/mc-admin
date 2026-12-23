@@ -1,11 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { Route, Routes } from 'react-router'
+import { Route, Routes, useNavigate } from 'react-router'
 import type { AxiosResponse } from 'axios'
 import { api, queryKeys } from '@/shared/http/api'
 import { createTestClient, deferred, httpResponse } from '@/test/http'
 import { TestProviders } from '@/test/TestProviders'
-import ServerFiles from '@/pages/server/servers/ServerFiles'
+import ServerFiles from '@/features/files/FileBrowserScreen'
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() }))
 vi.mock('sonner', () => ({ toast }))
@@ -14,14 +14,23 @@ vi.mock('@/shared/editors/index', () => ({
     <textarea aria-label="文件内容" value={value} onChange={event => onChange(event.target.value)} />,
 }))
 vi.mock('@/features/files/components/dialogs/index', async () => ({
+  RenameDialog: (await import('@/features/files/components/dialogs/RenameDialog')).default,
   FileEditDialog: (await import('@/features/files/components/dialogs/FileEditDialog')).default,
-  ...Object.fromEntries(['MultiFileUploadDialog', 'CreateDialog', 'RenameDialog', 'FileDiffDialog', 'CompressionConfirmDialog', 'CompressionResultDialog', 'FileDeepSearchDialog'].map(name => [name, () => null])),
+  ...Object.fromEntries(['MultiFileUploadDialog', 'CreateDialog', 'FileDiffDialog', 'CompressionConfirmDialog', 'CompressionResultDialog', 'FileDeepSearchDialog'].map(name => [name, () => null])),
 }))
 vi.mock('@/features/archives/ui/ArchiveSelectionDialog', () => ({ default: () => null }))
 vi.mock('@/features/archives/ui/PopulateProgressDialog', () => ({ default: () => null }))
 vi.mock('@/features/files/components/FileToolbar', () => ({ default: ({ onRefresh }: { onRefresh: () => void }) => <button onClick={onRefresh}>刷新列表</button> }))
-vi.mock('@/features/files/components/FileTable', () => ({ default: ({ onFileEdit }: { onFileEdit: (file: object) => void }) =>
-  <button onClick={() => onFileEdit({ name: 'server.properties', path: '/server.properties', type: 'file' })}>编辑配置</button>,
+vi.mock('@/features/files/components/FileTable', () => ({ default: ({ onFileEdit, onFileRename }: {
+  onFileEdit: (file: object) => void
+  onFileRename: (file: object) => void
+}) => {
+  const file = { name: 'server.properties', path: '/server.properties', type: 'file' }
+  return <>
+    <button onClick={() => onFileEdit(file)}>编辑配置</button>
+    <button onClick={() => onFileRename(file)}>修改文件名</button>
+  </>
+},
 }))
 
 const originalAdapter = api.defaults.adapter
@@ -90,4 +99,21 @@ it('reports a failed list refresh without a success notification', async () => {
   fireEvent.click(screen.getByText('刷新列表'))
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith('刷新失败'))
   expect(toast.success).not.toHaveBeenCalled()
+})
+
+it('discards a pending rename when navigating to another server with the same path', async () => {
+  let changeServer!: () => void
+  function Page() {
+    const navigate = useNavigate()
+    changeServer = () => navigate('/server/beta/files')
+    return <ServerFiles />
+  }
+  render(<TestProviders client={client} route="/server/alpha/files"><Routes>
+    <Route path="/server/:id/files" element={<Page />} />
+  </Routes></TestProviders>)
+  fireEvent.click(await screen.findByText('修改文件名'))
+  await screen.findByDisplayValue('server.properties')
+  await act(async () => changeServer())
+  await waitFor(() => expect(screen.queryByDisplayValue('server.properties')).toBeNull())
+  expect(adapter.mock.calls.every(([config]) => config.method === 'get')).toBe(true)
 })

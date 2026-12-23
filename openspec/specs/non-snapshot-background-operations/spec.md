@@ -171,3 +171,11 @@ The product UI and API test callers SHALL use task acceptance and task-status re
 #### Scenario: Unauthenticated task access
 - **WHEN** an unauthenticated client submits or reads one of the covered tasks
 - **THEN** access is denied under the existing authentication rules
+
+### Requirement: Durable acceptance
+
+A durable operation SHALL NOT start or report acceptance without a persisted record.
+
+#### Scenario: The operation journal is unavailable
+- **WHEN** an operation cannot record acceptance
+- **THEN** the request fails before any worker writes to the target

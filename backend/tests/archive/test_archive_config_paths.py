@@ -23,7 +23,7 @@ def _archive_bytes():
 
 
 @pytest.mark.parametrize("directory", ["default", "relative", "absolute", "symlink"])
-def test_upload_publishes_under_configured_directory(directory, tmp_path, monkeypatch, isolated_runtime):
+def test_upload_publishes_under_configured_directory(directory, tmp_path, monkeypatch, isolated_runtime, durable_tasks):
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("ARCHIVE_PATH", raising=False)
     values = isolated_runtime.settings.model_dump(exclude={"archive_path"})
@@ -90,7 +90,7 @@ def test_upload_init_rejects_a_final_target_symlink_outside_archive_root(tmp_pat
     assert target.is_symlink()
 
 
-def test_upload_publication_rejects_parent_retarget_after_init_and_hash(tmp_path, isolated_runtime):
+def test_upload_publication_rejects_parent_retarget_after_init_and_hash(tmp_path, isolated_runtime, durable_tasks):
     root = isolated_runtime.settings.archive_path
     incoming = root / "incoming"
     incoming.mkdir()

@@ -1,11 +1,3 @@
-from tests.support.runtime import patch_settings
-from tests.support.tasks import task_result
-
-"""
-Comprehensive unit tests for archive operations API endpoints.
-Tests archive file management functionality using temporary directories.
-"""
-
 import hashlib
 import tempfile
 from contextlib import contextmanager
@@ -15,27 +7,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import api_app
+from tests.support.runtime import patch_settings
+from tests.support.tasks import task_result
 
 
 @contextmanager
 def mock_archive_operations_setup(archive_path: Path):
-    """Context manager for mocking archive operations dependencies.
-
-    Args:
-        archive_path: The archive base path to use for testing
-
-    Yields:
-        None: The context is set up with mocked dependencies
-    """
-    with (
-        patch_settings() as mock_settings,
-        patch_settings() as mock_dep_settings,
-    ):
-        mock_settings.archive_path = archive_path
-        mock_settings.master_token = "test_master_token"
-        mock_dep_settings.master_token = "test_master_token"
+    with patch_settings() as settings:
+        settings.archive_path = archive_path
+        settings.master_token = "test_master_token"
         yield
-
 
 
 def verify_archive_upload(client: TestClient, upload_id: str, content: bytes) -> dict:
@@ -58,7 +39,7 @@ class TestArchiveOperations:
     """Test archive operations API endpoints."""
 
     @pytest.fixture
-    def client(self):
+    def client(self, durable_tasks):
         """Create test client."""
         with TestClient(api_app) as client:
             yield client

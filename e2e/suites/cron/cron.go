@@ -42,7 +42,7 @@ func configuration(ctx context.Context, t *engine.Scope) error {
 	if err != nil {
 		return err
 	}
-	path := "/api/cron/e2e-calendar"
+	path := "/api/cron/e2e-not found-calendar"
 	if err = t.Step("cron registrations expose available jobs and protected system schedule", func() error {
 		var registrations []struct {
 			ID          string `json:"identifier"`
@@ -85,13 +85,13 @@ func configuration(ctx context.Context, t *engine.Scope) error {
 	}); err != nil {
 		return err
 	}
-	if err = c.JSON(ctx, "POST", "/api/cron/", request("e2e-calendar", "0 0 * * 0", "0"), nil, 200); err != nil {
+	if err = c.JSON(ctx, "POST", "/api/cron/", request("e2e-not found-calendar", "0 0 * * 0", "0"), nil, 200); err != nil {
 		return err
 	}
 	if err = c.JSON(ctx, "POST", "/api/cron/", map[string]any{"identifier": "self_check", "params": map[string]string{"scope": "global"}, "cron": "0 * * * *"}, nil, 409); err != nil {
 		return err
 	}
-	updated := request("e2e-calendar", "0 1 * * 0", "0")
+	updated := request("e2e-not found-calendar", "0 1 * * 0", "0")
 	updated["name"] = "E2E updated scheduled backup"
 	if err = c.JSON(ctx, "POST", "/api/cron/", updated, nil, 200); err != nil {
 		return err
@@ -100,7 +100,7 @@ func configuration(ctx context.Context, t *engine.Scope) error {
 	if err = c.JSON(ctx, "GET", "/api/cron/?identifier=backup", nil, &inventory, 200); err != nil {
 		return err
 	}
-	if len(inventory) != 1 || inventory[0].ID != "e2e-calendar" {
+	if len(inventory) != 1 || inventory[0].ID != "e2e-not found-calendar" {
 		return fmt.Errorf("explicit-ID upsert duplicated the cron job")
 	}
 	if inventory[0].Name != "E2E updated scheduled backup" || inventory[0].Cron != "0 1 * * 0" {
@@ -150,7 +150,7 @@ func configuration(ctx context.Context, t *engine.Scope) error {
 		if err := c.JSON(ctx, "GET", "/api/cron/?identifier=backup&status=paused", nil, &jobs, 200); err != nil {
 			return err
 		}
-		if len(jobs) != 1 || jobs[0].ID != "e2e-calendar" {
+		if len(jobs) != 1 || jobs[0].ID != "e2e-not found-calendar" {
 			return fmt.Errorf("paused filter differs from stored lifecycle")
 		}
 		if err := c.JSON(ctx, "POST", path+"/resume", nil, nil, 200); err != nil {

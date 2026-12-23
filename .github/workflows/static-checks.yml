@@ -10,10 +10,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: static-checks-${{ (inputs.source_sha != '' || github.event_name == 'workflow_dispatch') && github.run_id || github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ inputs.source_sha == '' && (github.event_name == 'push' || github.event_name == 'pull_request') }}
-
 jobs:
   frontend:
     name: frontend lint, types, tests and build
@@ -25,7 +21,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
+          ref: ${{ inputs.source_sha }}
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
@@ -47,6 +43,10 @@ jobs:
 
       - name: Run typecheck
         run: pnpm typecheck
+
+      - uses: astral-sh/setup-uv@v8.1.0
+      - name: Check generated user contracts
+        run: pnpm check:contracts
 
       - name: Test frontend operation flows
         run: pnpm test --reporter=default --reporter=json --outputFile=test-results/unit/vitest.json
@@ -76,7 +76,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
+          ref: ${{ inputs.source_sha }}
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -116,7 +116,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
+          ref: ${{ inputs.source_sha }}
 
       - name: Set up Go
         uses: actions/setup-go@v7

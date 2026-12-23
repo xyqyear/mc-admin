@@ -7,6 +7,7 @@ import pytest
 
 pytestmark = pytest.mark.docker
 
+from app.dns.planning import diff_routes
 from app.dns.router import MCRouterClient
 
 ROUTER_IMAGE = "itzg/mc-router@sha256:e06735ea74877a7de649bcaec4cb917bf952564d32cbe258670fb7753192a1e9"
@@ -59,9 +60,9 @@ async def test_router_api_contract_with_docker(monkeypatch):
                     await asyncio.sleep(0.2)
 
         original = {"one.e2e.invalid": "localhost:25565", "two.e2e.invalid": "localhost:25566", "stable.e2e.invalid": "localhost:25569"}
-        await client.override_routes(original)
+        await client.apply_diff(diff_routes(await client.get_routes(), original))
         assert await client.get_routes() == original
-        assert await client.get_routes_diff(original) == {
+        assert diff_routes(await client.get_routes(), original).as_dict() == {
             "routes_to_add": {}, "routes_to_remove": {}, "routes_to_update": {},
         }
 
@@ -82,16 +83,16 @@ async def test_router_api_contract_with_docker(monkeypatch):
             return result
 
         monkeypatch.setattr(client, "_send_request", observe_route_availability)
-        await client.override_routes(original)
+        await client.apply_diff(diff_routes(await client.get_routes(), original))
         assert mutations == []
 
         desired = {"one.e2e.invalid": "localhost:25567", "three.e2e.invalid": "localhost:25568", "stable.e2e.invalid": "localhost:25569"}
-        assert await client.get_routes_diff(desired) == {
+        assert diff_routes(await client.get_routes(), desired).as_dict() == {
             "routes_to_add": {"three.e2e.invalid": "localhost:25568"},
             "routes_to_remove": {"two.e2e.invalid": "localhost:25566"},
             "routes_to_update": {"one.e2e.invalid": {"current": "localhost:25565", "target": "localhost:25567"}},
         }
-        await client.override_routes(desired)
+        await client.apply_diff(diff_routes(await client.get_routes(), desired))
         assert await client.get_routes() == desired
         assert len(mutations) == 3
         assert [(method, path) for method, path, _ in mutations if method == "DELETE"] == [("DELETE", "routes/two.e2e.invalid")]
@@ -106,9 +107,9 @@ async def test_router_api_contract_with_docker(monkeypatch):
         await client._remove_route("three.e2e.invalid")
         await client._remove_route("never-created.e2e.invalid")
         assert await client.get_routes() == {"one.e2e.invalid": "localhost:25567", "stable.e2e.invalid": "localhost:25569"}
-        await client.override_routes({})
+        await client.apply_diff(diff_routes(await client.get_routes(), {}))
         assert await client.get_routes() == {}
-        await client.override_routes({})
+        await client.apply_diff(diff_routes(await client.get_routes(), {}))
         assert await client.get_routes() == {}
     finally:
         try:

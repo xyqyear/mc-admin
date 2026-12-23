@@ -22,15 +22,12 @@ make build
 ./bin/mc-admin-e2e run --backend-image mc-admin:e2e --tag regression --case '^files\.directories-search-and-errors$' --no-reuse
 ```
 
-- Select explicit affected Go packages/test regexes, API case-ID regexes and browser spec/title filters. Anchor each API case ID. `--tag` intersects with case selection and defaults to `smoke`, so specify the appropriate tag.
+- Anchor each case ID. The default smoke tag intersects with the case filter.
 - Format changed Go files with `gofmt`; run vet on affected packages and race-enabled, uncached framework tests for infrastructure changes. `-vet=off` requires the separate vet check.
 - Run selected affected real cases normally and with `--no-reuse`; shuffle a relevant reusable group when its reuse contract changes.
-- `make test`, `make check`, broad regression runs and unfiltered browser commands are full-suite CI entry points. Never reconstruct full local execution through directory batches, shards or agents.
-- Full validation requires the latest SHA's complete qualification under the root rules; [CI](../docs/ci.md) owns dispatch and waiting instructions.
 
 ## Case and fixture rules
 
-- Add coverage for observable backend behavior and update [coverage.md](docs/coverage.md) plus the affected domain page in the same change.
 - Declare stable case ID, recipe, timeout, tags and explicit isolation. Start with `engine.Fresh`; reuse requires a documented verification invariant and compensation for every mutation.
 - Cases run independently, in shuffled order and without reuse. Do not import backend internals or another suite, share mutable cross-run data, or add domain-specific branches to the scheduler.
 - Historical SQLite inputs use isolated stopped deployments and standard SQLite/shipped Alembic maintenance. Assert results through public APIs and process outcomes; database queries cannot substitute for business assertions.

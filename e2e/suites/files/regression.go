@@ -1,6 +1,7 @@
 package files
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"mc-admin/e2e/internal/api"
@@ -25,21 +27,8 @@ type searchResponse struct {
 	Results []searchEntry `json:"results"`
 }
 
-func checkSearchResults(result searchResponse, expected []searchEntry) error {
-	if result.Count != len(result.Results) || len(result.Results) != len(expected) {
-		return fmt.Errorf("search count=%d results=%d expected=%d", result.Count, len(result.Results), len(expected))
-	}
-	wanted := make(map[searchEntry]bool, len(expected))
-	for _, entry := range expected {
-		wanted[entry] = true
-	}
-	for _, entry := range result.Results {
-		if !wanted[entry] {
-			return fmt.Errorf("search returned unexpected or duplicate file %+v", entry)
-		}
-		delete(wanted, entry)
-	}
-	return nil
+func compareSearchEntries(a, b searchEntry) int {
+	return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Name, b.Name))
 }
 
 func directories(ctx context.Context, t *engine.Scope) error {
@@ -78,8 +67,10 @@ func directories(ctx context.Context, t *engine.Scope) error {
 		if err = c.JSON(ctx, "POST", base+"/search?path=/nested", query.values, &result, 200); err != nil {
 			return err
 		}
-		if err = checkSearchResults(result, query.files); err != nil {
-			return fmt.Errorf("search %+v: %w", query.values, err)
+		slices.SortFunc(result.Results, compareSearchEntries)
+		slices.SortFunc(query.files, compareSearchEntries)
+		if result.Count != len(query.files) || !slices.Equal(result.Results, query.files) {
+			return fmt.Errorf("search %+v returned %d %+v, expected %+v", query.values, result.Count, result.Results, query.files)
 		}
 	}
 	for _, op := range []struct {

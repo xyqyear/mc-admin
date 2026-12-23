@@ -1,10 +1,3 @@
-from tests.support.runtime import patch_settings
-from tests.support.tasks import task_result
-
-"""
-Comprehensive unit tests for file operations API endpoints.
-Tests file management functionality using temporary directories.
-"""
 import os
 import time
 from contextlib import contextmanager
@@ -15,8 +8,9 @@ from fastapi.testclient import TestClient
 
 from app.background_tasks import TaskType
 from app.main import api_app
-from app.operations.journal import OperationJournal
 from app.servers.models import Server
+from tests.support.runtime import patch_settings
+from tests.support.tasks import task_result
 
 
 def setup_test_structure(instance):
@@ -41,15 +35,6 @@ def file_operations_settings():
         yield
 
 
-@pytest.fixture
-async def ownership_journal(database, isolated_runtime):
-    async with database.session_factory() as session:
-        session.add(Server(server_id="test_server"))
-        await session.commit()
-    isolated_runtime.journal = OperationJournal(database.session_factory)
-    return isolated_runtime.journal
-
-
 class TestFileOperations:
     """Test file operations API endpoints."""
 
@@ -60,10 +45,12 @@ class TestFileOperations:
             yield client
 
     @pytest.fixture
-    def server_instance(self, isolated_runtime):
+    async def server_instance(self, isolated_runtime, db_session, durable_tasks):
         server_id = "test_server"
         instance = isolated_runtime.docker_mc_manager.get_instance(server_id)
         setup_test_structure(instance)
+        db_session.add(Server(server_id=server_id))
+        await db_session.commit()
         return server_id, instance
 
     def test_list_files_root(self, client, server_instance):
@@ -391,7 +378,7 @@ class TestFileOperations:
             assert response.status_code == 409
             assert "already exists" in response.json()["detail"]
 
-    def test_restore_file_ownership(self, client, server_instance, ownership_journal):
+    def test_restore_file_ownership(self, client, server_instance):
         server_id, instance = server_instance
         data = instance.get_data_path()
         target = data / "readme.txt"

@@ -19,6 +19,7 @@ from app.mcmap.events import (
 )
 from app.mcmap.palette import write_palette_hash
 from app.routers.servers import map as map_router
+from app.servers.models import Server
 from tests.support.runtime import set_runtime_resource
 
 pytestmark = [pytest.mark.binary('fd')]
@@ -139,10 +140,17 @@ async def test_initialize_stream_force_rebuilds_current_prerequisites(
     "client_exception", "client_event", "client_stderr",
     "palette_exception", "palette_event", "palette_stderr",
 ])
-async def test_initialization_task_and_logs_do_not_expose_adapter_secrets(tmp_path, monkeypatch, caplog, failure):
+async def test_initialization_task_and_logs_do_not_expose_adapter_secrets(
+    isolated_runtime, db_session, durable_tasks, monkeypatch, caplog, failure,
+):
+    project = isolated_runtime.settings.server_path / "server-1"
+    project.mkdir()
+    (project / "compose.yaml").write_text("services: {}\n")
+    db_session.add(Server(server_id="server-1"))
+    await db_session.commit()
     secret = "synthetic-map-secret-27d9d1"
     raw = f"password={secret}; INSERT INTO credentials VALUES ('{secret}')"
-    cache = ServerMapCache(tmp_path / "data")
+    cache = ServerMapCache(project / "data")
     await cache.ensure_dir(cache.cache_dir)
     instance = _FakeInstance(cache.data_path)
     set_runtime_resource(monkeypatch, 'docker_mc_manager', _FakeDockerMC(instance))

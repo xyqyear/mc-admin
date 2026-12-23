@@ -135,6 +135,8 @@ async def test_auto_schedule_persists_selected_slot_and_preserves_custom_cron(sc
         assert response.status_code == 200
         assert response.json()["cronjob_id"] == managed_id
         assert response.json()["cron"] == "15 6 * * *" and response.json()["scheduled_time"] == "06:15"
+        saved = (await client.get("/servers/survival/restart-schedule")).json()
+        assert saved["cronjob_id"] == managed_id and saved["scheduled_time"] == "06:15"
         async with factory() as session:
             rows = {row.cronjob_id: row for row in await session.scalars(select(CronJob))}
             assert rows[managed_id].cron == "15 6 * * *" and rows[managed_id].managed_purpose == "restart"

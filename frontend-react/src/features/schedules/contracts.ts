@@ -34,8 +34,8 @@ export interface RegisteredCronJob {
 }
 
 export interface CronJob {
-  registration_status?: RegistrationStatus
-  registration_error?: string | null
+  registration_status: RegistrationStatus
+  registration_error: string | null
   managed_purpose?: 'restart' | null
   cronjob_id: string
   identifier: string

@@ -115,35 +115,6 @@ def test_restore_keeps_execution_profiles_isolated(component, profile, other_pro
     assert client.downloads == [2, 1]
 
 
-def test_restore_searches_past_ten_incompatible_samples_across_branches():
-    client = SavedHistory(
-        [artifact(1, "main", 21), artifact(2, "other-feature", 22),
-         *[artifact(identity, "recent-feature") for identity in range(3, 13)]],
-        {1: envelope("main", "21"), 2: envelope("other-feature", "22"),
-         **{identity: {**envelope("recent-feature"), "compatibility": "c" * 64} for identity in range(3, 13)}},
-    )
-    value = history["restore"](client, "backend", "default", CONTEXT)
-    assert value["source"]["branch"] == "other-feature"
-    assert value["artifact"]["id"] == 2
-    assert client.downloads == list(range(12, 1, -1))
-
-
-def test_artifact_inventory_bounds_repository_search_to_three_pages(monkeypatch):
-    client = history["GitHubHistory"]("owner/repo")
-    requests = []
-
-    def response(endpoint):
-        requests.append(endpoint)
-        return json.dumps({"artifacts": [{"id": identity} for identity in range(1, 101)]}).encode()
-
-    monkeypatch.setattr(client, "api", response)
-    assert len(client.artifacts("backend")) == 300
-    assert requests == [
-        f"repos/owner/repo/actions/artifacts?name=timing-history-backend&per_page=100&page={page}"
-        for page in (1, 2, 3)
-    ]
-
-
 @pytest.mark.parametrize("change", [
     {"audited": False}, {"costs": {}}, {"profile": "no-reuse"}, {"schema_version": 2}, {"schema_version": True},
     {"source": {"run_id": "42", "attempt": "0", "sha": "a" * 40, "branch": "feature"}},

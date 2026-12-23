@@ -1,40 +1,22 @@
-from tests.support.runtime import patch_settings
-from tests.support.tasks import task_result
-
-"""Tests for the archive SHA256 SSE endpoint."""
-
 import hashlib
-import tempfile
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import api_app
+from tests.support.tasks import task_result
 
 
 @pytest.fixture
-def client():
+def client(durable_tasks):
     with TestClient(api_app) as client:
         yield client
 
 
 @pytest.fixture
-def temp_archive_dir():
-    with tempfile.TemporaryDirectory(prefix="archive_sha256_test_") as temp_dir:
-        yield Path(temp_dir)
-
-
-@pytest.fixture
-def mock_archive_settings(temp_archive_dir):
-    with (
-        patch_settings() as mock_settings,
-        patch_settings() as mock_dep_settings,
-    ):
-        mock_settings.archive_path = temp_archive_dir
-        mock_settings.master_token = "test_master_token"
-        mock_dep_settings.master_token = "test_master_token"
-        yield temp_archive_dir
+def mock_archive_settings(isolated_runtime):
+    isolated_runtime.settings.master_token = "test_master_token"
+    return isolated_runtime.settings.archive_path
 
 
 class TestArchiveSHA256:

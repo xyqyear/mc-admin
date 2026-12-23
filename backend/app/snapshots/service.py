@@ -567,38 +567,6 @@ class SnapshotService:
         await self._project_notes(filtered)
         return filtered
 
-    async def find_snapshots_covering(
-        self, paths: Sequence[Path]
-    ) -> list[ResticSnapshot]:
-        """Snapshots that cover *every* input path; newest-first.
-
-        Coverage is exclude-aware: a snapshot whose recorded excludes contain
-        one of the targets does not qualify, even if its recorded paths do.
-        """
-        if not paths:
-            raise ValueError("At least one path must be provided")
-        for path in paths:
-            if not path.is_absolute():
-                raise ValueError("Paths must be absolute")
-
-        all_snapshots = await self._client.list_snapshots()
-        protection = await self._bind_paths(paths, SnapshotProtection.capture(()))
-
-        matching: list[ResticSnapshot] = []
-        for snapshot in all_snapshots:
-            source = SnapshotSource(snapshot)
-            try:
-                protected = await source.protect(protection)
-            except HTTPException as error:
-                if error.status_code == 409:
-                    continue
-                raise
-            if all(source.covers(target, protected) for target in paths):
-                matching.append(snapshot)
-        matching.sort(key=lambda s: s.time, reverse=True)
-        await self._project_notes(matching)
-        return matching
-
     async def forget_id(
         self, snapshot_id: str, prune: bool = True, *, reservation: object | None = None
     ) -> str:

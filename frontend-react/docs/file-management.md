@@ -109,7 +109,7 @@ paths are removed from the selection.
 
 ## Files
 
-- `pages/server/servers/ServerFiles.tsx` — route adapter; `features/files/FileBrowserScreen.tsx` — presentation
+- `features/files/FileBrowserScreen.tsx` mounts the editor and file browser per server ID. Changing servers discards pending local confirmations without cancelling accepted tasks.
 - `features/files/components/FileBreadcrumb.tsx`, `FileTable.tsx`, `FileToolbar.tsx`, `FileSearchBox.tsx`, `FileSearchResultTree.tsx`, `HighlightedFileName.tsx`; shared `shared/components/DragDropOverlay.tsx`
 - `features/files/components/dialogs/MultiFileUploadDialog.tsx`, `FileUploadTree.tsx`, `ConflictTree.tsx`, `CreateDialog.tsx`, `RenameDialog.tsx`, `FileEditDialog.tsx`, `FileDiffDialog.tsx`, `FileDeepSearchDialog.tsx`, `CompressionConfirmDialog.tsx`, `CompressionResultDialog.tsx`
 - `features/files/api.ts`, `features/files/queries.ts`, `features/files/commands.ts`

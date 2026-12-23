@@ -22,7 +22,7 @@ from ...world import (
     GLOBAL_LOCK_KEY,
     get_server_operation_lock,
 )
-from ..errors import cron_error_message, cron_value_error
+from ..errors import CronError, cron_error_message
 from ..types import ExecutionContext
 
 
@@ -122,7 +122,7 @@ class BackupJobParams(BaseConfigSchema):
             or (isinstance(param, str) and param.strip() == "")
             for param in retention_params
         ):
-            raise cron_value_error("启用forget时至少需要指定一个保留策略参数")
+            raise CronError("启用forget时至少需要指定一个保留策略参数")
 
         return self
 
@@ -131,7 +131,7 @@ class BackupJobParams(BaseConfigSchema):
     def validate_path_requires_server_id(cls, v, info):
         """Validate that path cannot be specified without server_id"""
         if v is not None and info.data.get("server_id") is None:
-            raise cron_value_error("不能在未指定server_id的情况下指定路径")
+            raise CronError("不能在未指定server_id的情况下指定路径")
         return v
 
 
@@ -194,7 +194,7 @@ async def _resolve_backup_path(server_id: str | None, path: str | None) -> Path:
     except ServerPathError:
         raise
     except HTTPException as error:
-        raise cron_value_error(str(error.detail), public_message="备份路径无效") from error
+        raise CronError(str(error.detail), public_message="备份路径无效") from error
     return paths[0]
 
 

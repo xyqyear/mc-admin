@@ -25,8 +25,8 @@ function Selection({ serverId }: { serverId: string }) {
     <output>{browser.selectedFiles.join(',')}</output>
     <button onClick={() => browser.setSelectedFiles(['/a.txt', '/b.txt'])}>选择</button>
     <button onClick={() => browser.setCurrentPage(2)}>翻页</button>
-    <button onClick={() => browser.handleSearchChange('draft')}>编辑搜索</button>
-    <button onClick={() => browser.handleSearch('draft', false)}>执行搜索</button>
+    <button onClick={() => browser.navigation.handleSearchChange('draft')}>编辑搜索</button>
+    <button onClick={() => browser.navigation.handleSearch('draft', false)}>执行搜索</button>
     <button onClick={() => navigate('?path=/plugins')}>其他目录</button>
     <button onClick={() => navigate(-1)}>后退</button>
   </>
@@ -60,10 +60,10 @@ function DirectoryNavigation() {
     <output aria-label="已选路径">{browser.selectedFiles.join(',')}</output>
     <button onClick={() => browser.setSelectedFiles(['/a.txt'])}>选择</button>
     <button onClick={() => navigate(-1)}>后退</button>
-    <FileBreadcrumb currentPath={browser.currentPath} getPathHref={browser.getPathHref} onNavigateToPath={browser.handleNavigateToPath} />
+    <FileBreadcrumb currentPath={browser.currentPath} getPathHref={browser.navigation.getPathHref} onNavigateToPath={browser.handleNavigateToPath} />
     {browser.currentPath !== '/' && <FileToolbar
       currentPath={browser.currentPath}
-      parentHref={browser.getPathHref(browser.parentPath)}
+      parentHref={browser.navigation.getPathHref(browser.parentPath)}
       serverId="alpha"
       isLoadingFiles={false}
       createArchiveMutation={{ isPending: false }}
@@ -80,7 +80,7 @@ function DirectoryNavigation() {
         selectedFiles={browser.selectedFiles} setSelectedFiles={browser.setSelectedFiles}
         currentPage={browser.currentPage} pageSize={browser.pageSize}
         setCurrentPage={browser.setCurrentPage} setPageSize={browser.setPageSize}
-        serverId="alpha" getPathHref={browser.getPathHref}
+        serverId="alpha" getPathHref={browser.navigation.getPathHref}
         onFolderOpen={browser.handleFolderOpen}
         onFileEdit={idle} onFileDelete={idle} onFileDownload={idle} onFileRename={idle} onFileCompress={idle}
         createArchiveMutation={{ isPending: false }}

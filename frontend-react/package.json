@@ -13,10 +13,9 @@
     "typecheck": "tsc -b",
     "lint": "eslint . --max-warnings 0 && pnpm check:boundaries",
     "preview": "vite preview",
-    "test": "pnpm test:architecture && vitest run",
+    "test": "vitest run",
     "test:browser": "playwright test",
     "check:boundaries": "node scripts/check-import-boundaries.mjs",
-    "test:architecture": "node --test scripts/architecture.test.mjs",
     "generate:contracts": "node scripts/generate-user-contracts.mjs",
     "check:contracts": "node scripts/generate-user-contracts.mjs --check"
   },

@@ -1,14 +1,23 @@
 from ..errors import INTERNAL_ERROR_MESSAGE, PublicOperationError
 
 
-def cron_value_error(message: str, *, public_message: str | None = None) -> ValueError:
-    error = ValueError(message)
-    vars(error)["cron_public_message"] = message if public_message is None else public_message
-    return error
+class CronError(ValueError):
+    def __init__(self, message: str, *, public_message: str | None = None):
+        super().__init__(message)
+        self.public_message = public_message or message
+
+
+class CronNotFound(CronError):
+    pass
+
+
+class CronConflict(CronError):
+    pass
 
 
 def cron_error_message(error: Exception) -> str:
     if isinstance(error, PublicOperationError):
         return str(error)
-    message = vars(error).get("cron_public_message")
-    return message if isinstance(message, str) else INTERNAL_ERROR_MESSAGE
+    if isinstance(error, CronError):
+        return error.public_message
+    return INTERNAL_ERROR_MESSAGE

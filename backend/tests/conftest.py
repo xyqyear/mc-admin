@@ -210,6 +210,13 @@ async def database(isolated_runtime: "Runtime") -> "Database":
 
 
 @pytest.fixture
+def durable_tasks(database: "Database", isolated_runtime: "Runtime") -> None:
+    from app.operations.journal import OperationJournal
+
+    isolated_runtime.journal = OperationJournal(database.session_factory)
+
+
+@pytest.fixture
 def db_session_factory(database: "Database") -> "async_sessionmaker[AsyncSession]":
     return database.session_factory
 

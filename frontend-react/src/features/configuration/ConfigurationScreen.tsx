@@ -53,7 +53,7 @@ const ConfigurationEditor: React.FC<{ id: string | undefined }> = ({ id }) => {
   }
 
   if (previewLoading || serverLoading || composeQuery.isLoading) {
-    return <LoadingSpinner height="16rem" tip="加载配置文件中..." />
+    return <LoadingSpinner height="16rem" />
   }
 
   if (!serverInfo || (previewError && !templatePreview) || (composeQuery.isError && composeQuery.data === undefined) || (isTemplateBased && templateConfigError && !templateConfig)) {
@@ -81,7 +81,7 @@ const ConfigurationEditor: React.FC<{ id: string | undefined }> = ({ id }) => {
 
   if (isTemplateBased) {
     if (templateConfigLoading || !templateConfig) {
-      return <LoadingSpinner height="16rem" tip="加载模板配置中..." />
+      return <LoadingSpinner height="16rem" />
     }
 
     return (

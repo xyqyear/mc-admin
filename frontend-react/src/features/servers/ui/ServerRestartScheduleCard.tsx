@@ -128,7 +128,7 @@ export const ServerRestartScheduleCard: React.FC<ServerRestartScheduleCardProps>
             </div>
           </div>
 
-          {restartSchedule.next_run_time && (!restartSchedule.registration_status || restartSchedule.registration_status === 'registered') && (
+          {restartSchedule.next_run_time && restartSchedule.registration_status === 'registered' && (
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">下次执行:</span>
               <span className="text-sm text-blue-600">{restartSchedule.next_run_time}</span>

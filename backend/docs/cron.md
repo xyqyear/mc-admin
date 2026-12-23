@@ -16,6 +16,8 @@ automatic self-check.
 
 ## Server-managed restart plans
 
+Create and fetch share one schedule response. Fixed hours and minutes display as `HH:MM`. The stored Cron expression is unchanged. Registration status and the nullable registration error are present on job and restart schedule responses.
+
 The server schedule API identifies a managed restart plan by
 `managed_purpose="restart"`, type `restart_server`, and the exact logical server
 name in `params.server_id`. Display names never determine the target. When several
@@ -270,9 +272,9 @@ execution history, along with adapter exception text.
 ## Error output
 
 Cron keeps authored Chinese diagnostics separate from internal exception values.
-Local validation and manager failures retain their original `ValueError` type and
-status classification; their public messages omit dynamic identifiers and input
-values. Unknown adapter exceptions use the standard internal-error message in
+The HTTP boundary maps missing jobs to 404, state conflicts to 409 and invalid
+values to 400 by error class. Identifiers and exception text cannot choose a status.
+Unknown adapter exceptions use the standard internal-error message in
 history and responses. An adapter `HTTPException.detail` is not trusted for cron
 history or Uptime Kuma messages.
 

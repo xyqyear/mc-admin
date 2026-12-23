@@ -11,7 +11,7 @@ from typing import Any
 from .tags import release_version
 
 RELEASE_PATH = "frontend-react/public/static/release.json"
-POLICY = "content-qualification-v1"
+POLICY = "content-qualification-v2"
 
 
 def digest(value: Any) -> str:
@@ -35,7 +35,7 @@ def git(root: Path, *args: str) -> bytes:
 def identity(root: Path, revision: str = "HEAD") -> dict[str, str]:
     sha = git(root, "rev-parse", "--verify", revision + "^{commit}").decode().strip()
     entries = []
-    release = None
+    has_release = False
     for row in git(root, "ls-tree", "-r", "-z", "--full-tree", sha).split(b"\0"):
         if not row:
             continue
@@ -45,13 +45,12 @@ def identity(root: Path, revision: str = "HEAD") -> dict[str, str]:
         if path == RELEASE_PATH:
             if mode != "100644" or kind != "blob":
                 raise ValueError("Release data must be a regular non-executable file")
-            release = object_id
-        elif not (mode == "100644" and documentation(path)):
+            has_release = True
+        if not (mode == "100644" and documentation(path)):
             entries.append([path, mode, kind, object_id])
-    if release is None:
+    if not has_release:
         raise ValueError("Release data is missing")
-    verification = digest({"policy": POLICY, "entries": sorted(entries)})
-    return {"verification": verification, "release": digest([verification, release])}
+    return {"verification": digest({"policy": POLICY, "entries": sorted(entries)})}
 
 
 def compare_versions(left: str, right: str) -> int:

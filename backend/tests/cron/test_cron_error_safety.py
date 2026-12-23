@@ -6,7 +6,6 @@ from fastapi import APIRouter
 from pydantic import Field, field_validator
 from pydantic_core import PydanticCustomError
 
-from app.cron.errors import cron_value_error
 from app.cron.manager import CronManager
 from app.cron.registry import create_cron_registry
 from app.dependencies import get_current_user
@@ -105,15 +104,13 @@ async def test_cron_validation_follows_router_under_another_prefix(cron_api, ide
     assert (await client.get("/api/cron/")).json() == []
 
 
-@pytest.mark.parametrize("message,status", [("credential-secret not found", 404), ("credential-secret cannot pause", 409)])
-async def test_unknown_value_error_keeps_original_status_without_adapter_text(cron_api, monkeypatch, message, status, caplog):
+async def test_adapter_error_text_cannot_select_a_domain_status(cron_api, monkeypatch, caplog):
     client, manager = cron_api
-    original = ValueError(message)
-    monkeypatch.setattr(manager, "pause_cronjob", AsyncMock(side_effect=original))
+    error = ValueError("credential-secret not found")
+    monkeypatch.setattr(manager, "pause_cronjob", AsyncMock(side_effect=error))
     response = await client.post("/api/cron/private-job-id/pause")
-    assert response.status_code == status
+    assert response.status_code == 400
     assert response.json() == {"detail": INTERNAL_ERROR_MESSAGE}
-    assert type(original) is ValueError and str(original) == message
     assert "credential-secret" not in caplog.text
 
 
@@ -127,13 +124,8 @@ async def test_unexpected_manager_errors_keep_safe_http_500(cron_api, monkeypatc
     assert "credential-secret" not in response.text + caplog.text
 
 
-async def test_authored_manager_errors_keep_clear_status_and_plain_value_error(cron_api):
-    client, manager = cron_api
-    original = cron_value_error("internal identity private-job-id", public_message="定时任务不存在")
-    assert type(original) is ValueError and original.args == ("internal identity private-job-id",)
-    with pytest.raises(ValueError, match="不存在") as missing:
-        await manager.pause_cronjob("private-job-id")
-    assert type(missing.value) is ValueError
+async def test_missing_job_and_unknown_type_have_safe_diagnostics(cron_api):
+    client, _ = cron_api
     response = await client.post("/api/cron/private-job-id/pause")
     assert response.status_code == 404
     assert response.json() == {"detail": "定时任务不存在"}

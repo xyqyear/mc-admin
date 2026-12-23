@@ -28,16 +28,12 @@ generation/checking uses the WSL backend wrapper. Browser tests use the Windows
 Playwright bridge while the WSL Go runner owns deployment and cleanup; see
 [browser verification](docs/browser-tests.md#windows-browser-with-a-wsl-owned-deployment).
 
-`pnpm test` includes the complete architecture suite; it cannot target local
-validation. `pnpm test`, `pnpm test:architecture` and unfiltered
-`pnpm test:browser` are CI commands. For local browser work use the owned Go
-wrapper with explicit related spec/title filters. Keep lint, TypeScript,
-boundary, contract-freshness and build checks appropriate to the change; see
-[testing](docs/testing.md) and [browser verification](docs/browser-tests.md).
+Use explicit Vitest files and owned browser journeys locally. CI runs the full suites.
+See [testing](docs/testing.md) and [browser verification](docs/browser-tests.md).
 
 ## Data and feature boundaries
 
-- Features own contracts, transport, query policy, commands/controllers and UI. `app/` composes them; route adapters in `pages/` only read parameters and mount screens. `shared/` cannot import features or application code.
+- Features own contracts, transport, query policy, commands/controllers and UI. `App.tsx` loads feature screens directly. `shared/` cannot import features or application code.
 - Use public feature entries declared in `scripts/import-boundaries.mjs`. Do not import cross-feature private controllers or create a universal implementation barrel. Share query-option factories instead of copying polling/retry policy.
 - Backend state, including tasks and player profiles, belongs to TanStack Query. Zustand/local state owns browser-only state. Do not add a second mirror of server data.
 - Use `queryKeys.*` or the tasks feature's `taskQueryKeys`; reads and invalidations share the same factory path. Prefer stable-prefix `invalidateQueries`; reserve `refetchQueries` for explicit user refresh.

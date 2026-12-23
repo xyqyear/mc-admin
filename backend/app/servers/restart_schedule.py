@@ -18,8 +18,8 @@ class RestartScheduleResponse(BaseModel):
     name: str
     cron: str
     status: str
-    registration_status: RegistrationStatus = "pending"
-    registration_error: str | None = None
+    registration_status: RegistrationStatus
+    registration_error: str | None
     next_run_time: str | None = None
     scheduled_time: str  # Human readable time like "06:15"
 
@@ -81,10 +81,16 @@ async def schedule_auto_restart(
     if not job_config:
         raise RuntimeError("无法读取已保存的重启计划")
 
+    return await restart_schedule_response(server_id, job_config)
+
+
+async def restart_schedule_response(
+    server_id: str, job_config: CronJobConfig,
+) -> RestartScheduleResponse:
     next_run_datetime = None
     if job_config.status == CronJobStatus.ACTIVE:
         try:
-            next_run_datetime = await get_cron_manager().get_next_run_time(cronjob_id)
+            next_run_datetime = await get_cron_manager().get_next_run_time(job_config.cronjob_id)
         except ValueError:
             pass
 
@@ -95,7 +101,7 @@ async def schedule_auto_restart(
     cron_parts = job_config.cron.strip().split()
     if len(cron_parts) >= 2:
         minute, hour = cron_parts[0], cron_parts[1]
-        if request.custom_cron is None and hour.isdigit() and minute.isdigit():
+        if hour.isdigit() and minute.isdigit():
             scheduled_time = f"{int(hour):02d}:{int(minute):02d}"
         else:
             scheduled_time = f"{hour}:{minute.zfill(2)}"
@@ -103,7 +109,7 @@ async def schedule_auto_restart(
         scheduled_time = "Custom"
 
     return RestartScheduleResponse(
-        cronjob_id=cronjob_id,
+        cronjob_id=job_config.cronjob_id,
         server_id=server_id,
         name=job_config.name,
         cron=job_config.cron,

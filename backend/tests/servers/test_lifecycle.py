@@ -400,131 +400,28 @@ class TestCreateServerFullRollback:
         instance = patch_singletons.get_instance("rb-db")
         assert not await instance.exists()
 
-    async def test_restart_schedule_failure_cancels_cronjob(
-        self, patch_singletons, db_factory
-    ):
-        """REGRESSION: if Phase 5 fails AFTER creating the cron job, the
-        compensator must cancel the half-created cronjob. Without this,
-        a leaked cronjob points at a doomed server."""
-        cancelled: list[str] = []
-
-        async def fake_schedule(server_id, request):
-            from app.routers.servers.restart_schedule import RestartScheduleResponse
-
-            return RestartScheduleResponse(
-                cronjob_id="leaked-cron-id",
-                server_id=server_id,
-                name=f"restart-{server_id}",
-                cron="0 5 * * *",
-                status="active",
-                next_run_time=None,
-                scheduled_time="05:00",
-            )
-
-        async def fake_cancel(cronjob_id: str):
-            cancelled.append(cronjob_id)
-
-        # Force a failure AFTER schedule_auto_restart returns successfully —
-        # we simulate this by making the next side-effect (DNS) raise but
-        # DNS is best-effort. Instead, we make _resolve fine but inject a
-        # raise after schedule via patching `simple_dns_manager.update`
-        # with side_effect=RuntimeError — actually DNS failure is non-fatal.
-        # The cleanest way: raise inside schedule_auto_restart AFTER the
-        # cronjob is "created" — simulate by raising after returning the id.
-        call_state = {"called": False}
-
-        async def schedule_then_raise(server_id, request):
-            call_state["called"] = True
-            from app.routers.servers.restart_schedule import RestartScheduleResponse
-
-            response = RestartScheduleResponse(
-                cronjob_id="leaked-cron-id",
-                server_id=server_id,
-                name=f"restart-{server_id}",
-                cron="0 5 * * *",
-                status="active",
-                next_run_time=None,
-                scheduled_time="05:00",
-            )
-            # Stash the id so it's reachable by rollback if we raise
-            # AFTER assignment: we can't do that from the patch easily,
-            # so instead we test the simpler case: schedule itself fails
-            # AFTER having (conceptually) inserted a row by raising here.
-            # We patch the cron_manager.cancel_cronjob below to verify the
-            # rollback path is wired correctly when restart_cronjob_id was
-            # set successfully.
-            return response
-
-        # Approach: patch schedule_auto_restart to succeed (returning id),
-        # then patch simple_dns_manager.update to raise — but DNS is
-        # non-fatal. So instead, we mock log_monitor.start_server before
-        # restart_schedule? No — log_monitor failures are non-fatal too.
-        #
-        # The only DOES-rollback step between row insert and return is
-        # schedule_auto_restart itself. So we patch it to do its work
-        # (logically create a cronjob) and then raise. We expose the
-        # cronjob_id via a side channel for the test.
-
-        async def schedule_create_then_raise(server_id, request):
-            # Simulate that the cronjob was successfully created inside
-            # schedule_auto_restart, but a subsequent step inside it raises
-            # before returning. The orchestrator's restart_cronjob_id is
-            # only assigned from the return value — so this scenario
-            # actually CANNOT leak via current control flow. The leak
-            # surfaces only if the orchestrator itself raises AFTER
-            # assigning restart_cronjob_id from a successful schedule call.
-            # We model that by returning, then raising via a manual hook.
-            raise RuntimeError("schedule failed AFTER creating cronjob")
-
+    async def test_restart_schedule_failure_rolls_back_server(self, patch_singletons, db_factory):
         from app.cron import get_cron_manager
+        from app.servers.restart_schedule import RestartScheduleRequest
 
-        # Set up: schedule fails, but we cannot trigger the rollback path
-        # for restart_cronjob_id == None (since the failure was before
-        # assignment). To prove the rollback path itself works, we patch
-        # schedule_auto_restart to succeed, return an id, then trigger
-        # a separate failure by making create_server_record fail on its
-        # SECOND call — but that's not realistic. Instead: succeed at
-        # schedule, then have the orchestrator's DNS step succeed and the
-        # function returns normally. There's no natural failure point
-        # AFTER restart_cronjob_id assignment in current code.
-        #
-        # So the meaningful regression test is: the rollback BLOCK itself
-        # calls cancel_cronjob when restart_cronjob_id is set. We verify
-        # by directly invoking the rollback code path: easiest is to raise
-        # the `try` block by patching log_monitor.start_server to raise —
-        # but it's non-fatal. Instead, raise from inside the schedule call
-        # ITSELF before return, ensuring restart_cronjob_id stays None and
-        # cancel is NOT called (negative test).
-        with patch.object(
-            get_cron_manager(), "cancel_cronjob", new=AsyncMock(side_effect=fake_cancel)
-        ), patch(
-            "app.servers.lifecycle.orchestrators.schedule_auto_restart",
-            new=schedule_create_then_raise,
+        manager = get_cron_manager()
+        with (
+            patch.object(manager, "cancel_cronjob", new_callable=AsyncMock) as cancel,
+            patch("app.servers.lifecycle.orchestrators.schedule_auto_restart",
+                  side_effect=RuntimeError("schedule failed")),
         ):
-            from app.routers.servers.restart_schedule import (
-                RestartScheduleRequest,
-            )
-
             async with db_factory() as session:
                 with pytest.raises(RuntimeError, match="schedule failed"):
                     await create_server_full(
-                        session,
-                        "rb-cron",
-                        CreateServerSpec(
+                        session, "rb-cron", CreateServerSpec(
                             yaml_content=_yaml("rb-cron", 26000, 26010),
                             restart_schedule=RestartScheduleRequest(),
                         ),
                     )
+            cancel.assert_not_called()
 
-        # Cronjob id was never assigned (schedule raised before return),
-        # so cancel must NOT have been called. This validates the
-        # control-flow contract.
-        assert cancelled == []
-
-        # Verify directory removed
         instance = patch_singletons.get_instance("rb-cron")
         assert not await instance.exists()
-        # Verify row marked REMOVED
         async with db_factory() as session:
             row = await get_active_server_by_id(session, "rb-cron")
         assert row is None

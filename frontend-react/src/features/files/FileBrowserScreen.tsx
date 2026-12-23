@@ -1,6 +1,7 @@
 import React from 'react'
 import { FileSnapshotRecovery } from './components/FileSnapshotRecovery'
 import { Folder, Search } from 'lucide-react'
+import { useFileEditor } from './useFileEditor'
 import { useParams } from 'react-router'
 
 import { Card, CardContent } from '@/shared/ui/card'
@@ -30,6 +31,11 @@ import { DirectoryDownloadDialog } from '@/features/files/components/dialogs/Dir
 
 const ServerFiles: React.FC = () => {
   const { id } = useParams<{ id: string }>()
+  return id ? <FileBrowser key={id} id={id} /> : null
+}
+
+function FileBrowser({ id }: { id: string }) {
+  const editor = useFileEditor(id)
   const {
     filesError,
     fileData,
@@ -39,7 +45,6 @@ const ServerFiles: React.FC = () => {
     serverInfo,
     currentPath,
     parentPath,
-    getPathHref,
     selectedFiles,
     isFetchingFiles,
     createArchiveMutation,
@@ -59,12 +64,7 @@ const ServerFiles: React.FC = () => {
     handleRestoreOwnership,
     handleNavigateToPath,
     searchBoxRef,
-    inputSearchTerm,
-    useRegex,
-    handleSearchChange,
-    handleRegexChange,
-    handleSearchClear,
-    handleSearch,
+    navigation,
     setIsDeepSearchDialogOpen,
     filteredFileData,
     isLoadingFiles,
@@ -73,55 +73,27 @@ const ServerFiles: React.FC = () => {
     pageSize,
     setCurrentPage,
     setPageSize,
-    handleFileEdit,
     handleFileDelete,
     handleFileDownload,
-    handleFileRename,
     handleFolderOpen,
     handleCompress,
     isCreateDialogOpen,
     handleCreateFile,
     createFileMutation,
-    isRenameDialogOpen,
-    setIsRenameDialogOpen,
     setRenamingFile,
     handleRenameSubmit,
     renamingFile,
     renameFileMutation,
-    isEditDialogOpen,
-    closeEditor,
-    handleFileSave,
-    handleShowDiff,
-    editingFile,
-    fileContent,
-    setFileContent,
-    originalFileContent,
-    isLoadingContent,
-    editorDraft,
-    contentError,
-    refetchContent,
-    updateFileMutation,
-    getCurrentFileLanguageConfig,
-    isDiffDialogOpen,
-    setIsDiffDialogOpen,
     isArchiveDialogOpen,
     setIsArchiveDialogOpen,
     handleArchiveSelect,
-    isPopulateProgressDialogOpen,
     populateTaskId,
-    handlePopulateClose,
-    handlePopulateComplete,
-    isCompressionConfirmDialogOpen,
-    setIsCompressionConfirmDialogOpen,
-    setCompressionFile,
-    setCompressionTaskId,
+    closePopulate,
+    compression,
+    closeCompression,
     handleCompressionConfirm,
     compressionTask,
     compressionTaskId,
-    compressionFile,
-    compressionType,
-    isCompressionResultDialogOpen,
-    setIsCompressionResultDialogOpen,
     setCompressionResult,
     compressionResult,
     handleDownloadCompressed,
@@ -129,13 +101,15 @@ const ServerFiles: React.FC = () => {
     handleDeepSearchNavigate,
     confirmDialog
   } = useFileBrowser(id)
+  const { inputSearchTerm, useRegex, handleSearchChange, handleRegexChange, handleSearchClear, handleSearch, getPathHref } = navigation
+  const compressionFile = compression === 'server' ? null : compression
 
   if (filesError && !fileData) {
     return <Alert variant="destructive"><AlertTitle>加载文件列表失败</AlertTitle><AlertDescription>{filesError.message}<Button variant="outline" onClick={handleRefresh} disabled={isFetchingFiles}>重试</Button></AlertDescription></Alert>
   }
 
   return (
-    <FileSnapshotRecovery key={id} serverId={id || ''}><div className="space-y-4">
+    <FileSnapshotRecovery serverId={id}><div className="space-y-4">
       <DragDropOverlay
         isDragging={isDragging}
         isScanning={isScanning}
@@ -151,7 +125,7 @@ const ServerFiles: React.FC = () => {
           <FileToolbar
             currentPath={currentPath}
             parentHref={getPathHref(parentPath)}
-            serverId={id || ''}
+            serverId={id}
             isLoadingFiles={isFetchingFiles}
             createArchiveMutation={createArchiveMutation}
             populateServerMutation={populateServerMutation}
@@ -213,20 +187,20 @@ const ServerFiles: React.FC = () => {
             pageSize={pageSize}
             setCurrentPage={setCurrentPage}
             setPageSize={setPageSize}
-            serverId={id || ''}
-            onFileEdit={handleFileEdit}
+            serverId={id}
+            onFileEdit={editor.handleFileEdit}
             onFileDelete={handleFileDelete}
             onFileDownload={handleFileDownload}
             directoryDownloadReason={directoryDownloadReason}
-            onFileRename={handleFileRename}
+            onFileRename={setRenamingFile}
             onFolderOpen={handleFolderOpen}
             onFileCompress={handleCompress}
             createArchiveMutation={createArchiveMutation}
           />
           <div className={selectedFiles.length ? '' : 'hidden'} aria-hidden={!selectedFiles.length} inert={!selectedFiles.length}>
             <FileBatchActions
-              key={JSON.stringify([id || '', currentPath])}
-              serverId={id || ''}
+              key={JSON.stringify([id, currentPath])}
+              serverId={id}
               paths={selectedFiles}
               basePath={currentPath}
               onDeleted={handleBatchDeleted}
@@ -243,41 +217,38 @@ const ServerFiles: React.FC = () => {
       />
 
       <RenameDialog
-        open={isRenameDialogOpen}
-        onCancel={() => {
-          setIsRenameDialogOpen(false)
-          setRenamingFile(null)
-        }}
+        open={!!renamingFile}
+        onCancel={() => setRenamingFile(null)}
         onSubmit={handleRenameSubmit}
         initialName={renamingFile?.name}
         confirmLoading={renameFileMutation.isPending}
       />
 
       <FileEditDialog
-        open={isEditDialogOpen}
-        onCancel={closeEditor}
-        onSave={handleFileSave}
-        onShowDiff={handleShowDiff}
-        editingFile={editingFile}
-        fileContent={fileContent}
-        setFileContent={setFileContent}
-        originalFileContent={originalFileContent}
-        isLoadingContent={isLoadingContent}
-        contentReady={editorDraft.ready}
-        contentError={contentError?.message}
-        onRetry={() => { void refetchContent() }}
-        confirmLoading={updateFileMutation.isPending}
-        serverId={id || ''}
-        getCurrentFileLanguageConfig={getCurrentFileLanguageConfig}
+        open={editor.isEditDialogOpen}
+        onCancel={editor.closeEditor}
+        onSave={editor.handleFileSave}
+        onShowDiff={editor.handleShowDiff}
+        editingFile={editor.editingFile}
+        fileContent={editor.fileContent}
+        setFileContent={editor.setFileContent}
+        originalFileContent={editor.originalFileContent}
+        isLoadingContent={editor.isLoadingContent}
+        contentReady={editor.editorDraft.ready}
+        contentError={editor.contentError?.message}
+        onRetry={() => { void editor.refetchContent() }}
+        confirmLoading={editor.updateFileMutation.isPending}
+        serverId={id}
+        getCurrentFileLanguageConfig={editor.getCurrentFileLanguageConfig}
       />
 
       <FileDiffDialog
-        open={isDiffDialogOpen}
-        onCancel={() => setIsDiffDialogOpen(false)}
-        originalFileContent={originalFileContent}
-        fileContent={fileContent}
-        serverId={id || ''}
-        getCurrentFileLanguageConfig={getCurrentFileLanguageConfig}
+        open={editor.isDiffDialogOpen}
+        onCancel={() => editor.setIsDiffDialogOpen(false)}
+        originalFileContent={editor.originalFileContent}
+        fileContent={editor.fileContent}
+        serverId={id}
+        getCurrentFileLanguageConfig={editor.getCurrentFileLanguageConfig}
       />
 
       <Alert>
@@ -298,35 +269,28 @@ const ServerFiles: React.FC = () => {
       />
 
       <PopulateProgressDialog
-        open={isPopulateProgressDialogOpen}
+        open={!!populateTaskId}
         taskId={populateTaskId}
-        serverId={id || ''}
-        onClose={handlePopulateClose}
-        onComplete={handlePopulateComplete}
+        serverId={id}
+        onClose={closePopulate}
+        onComplete={closePopulate}
       />
 
       <CompressionConfirmDialog
-        open={isCompressionConfirmDialogOpen}
-        onCancel={() => {
-          setIsCompressionConfirmDialogOpen(false)
-          setCompressionFile(null)
-          setCompressionTaskId(null)
-        }}
+        open={!!compression}
+        onCancel={closeCompression}
         onOk={handleCompressionConfirm}
         confirmLoading={createArchiveMutation.isPending || (!!compressionTaskId && !compressionTask)}
         task={compressionTask}
         selectedFile={compressionFile}
         currentPath={currentPath}
-        compressionType={compressionType}
+        compressionType={compression === 'server' ? 'server' : compressionFile?.type === 'directory' ? 'folder' : 'file'}
         serverName={hasServerInfo ? serverInfo?.name : ''}
       />
 
       <CompressionResultDialog
-        open={isCompressionResultDialogOpen}
-        onCancel={() => {
-          setIsCompressionResultDialogOpen(false)
-          setCompressionResult(null)
-        }}
+        open={!!compressionResult}
+        onCancel={() => setCompressionResult(null)}
         archiveFilename={compressionResult?.filename || ''}
         message={compressionResult?.message || ''}
         onDownload={handleDownloadCompressed}
@@ -337,14 +301,14 @@ const ServerFiles: React.FC = () => {
         key={JSON.stringify([id, currentPath])}
         open={isDeepSearchDialogOpen}
         onCancel={() => setIsDeepSearchDialogOpen(false)}
-        serverId={id || ''}
+        serverId={id}
         currentPath={currentPath}
         onNavigate={handleDeepSearchNavigate}
       />
 
       <DirectoryDownloadDialog
         key={JSON.stringify(directoryDownloadRequest)}
-        serverId={id || ''}
+        serverId={id}
         request={directoryDownloadRequest}
         onClose={() => setDirectoryDownloadRequest(null)}
       />

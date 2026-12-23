@@ -7,6 +7,21 @@ from app.background_tasks.types import TaskProgress, TaskType
 from app.operations.journal_types import OperationState
 
 
+async def test_missing_journal_refuses_durable_tasks_before_starting_work():
+    manager = BackgroundTaskManager()
+    started = False
+
+    async def operation():
+        nonlocal started
+        started = True
+        yield TaskProgress(message="writing")
+
+    with pytest.raises(RuntimeError, match="操作日志"):
+        await manager.submit_durable(TaskType.ARCHIVE_CREATE, "创建归档", operation())
+    assert not started
+    assert manager.get_all_tasks() == []
+
+
 async def test_rejected_submission_preserves_original_error_and_settles_after_close_failure(journal):
     manager = BackgroundTaskManager(journal)
     await manager.shutdown()

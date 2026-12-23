@@ -6,7 +6,6 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi import status as http_status
 
 from app.auth.schemas import UserPublic
-from app.cron.models import CronJobStatus
 
 from ...cron import get_cron_manager
 from ...dependencies import get_current_user
@@ -14,6 +13,7 @@ from ...servers.restart_schedule import (
     RestartScheduleRequest,
     RestartScheduleResponse,
     get_managed_restart_schedule,
+    restart_schedule_response,
     schedule_auto_restart,
 )
 
@@ -60,40 +60,7 @@ async def get_restart_schedule(
     if job_config is None:
         return None
 
-    # Parse scheduled time from cron
-    cron_parts = job_config.cron.strip().split()
-    if len(cron_parts) >= 2:
-        minute, hour = cron_parts[0], cron_parts[1]
-        scheduled_time = f"{hour}:{minute.zfill(2)}"
-    else:
-        scheduled_time = "Custom"
-
-    # Get next run time if job is active
-    next_run_time = None
-    if job_config.status == CronJobStatus.ACTIVE:
-        try:
-            next_run_datetime = await get_cron_manager().get_next_run_time(
-                job_config.cronjob_id
-            )
-            next_run_time = (
-                next_run_datetime.strftime("%Y-%m-%d %H:%M:%S")
-                if next_run_datetime
-                else None
-            )
-        except ValueError:
-            pass
-
-    return RestartScheduleResponse(
-        cronjob_id=job_config.cronjob_id,
-        server_id=server_id,
-        name=job_config.name,
-        cron=job_config.cron,
-        status=job_config.status.value,
-        registration_status=job_config.registration_status,
-        registration_error=job_config.registration_error,
-        next_run_time=next_run_time,
-        scheduled_time=scheduled_time,
-    )
+    return await restart_schedule_response(server_id, job_config)
 
 
 @router.delete("/{server_id}/restart-schedule")

@@ -239,13 +239,6 @@ class PreviewSessionManager:
         sess = self.get_session(session_id)
         return sess.base_dir if sess else None
 
-    async def get_tile_path(self, session_id: str, rx: int, rz: int) -> Path | None:
-        sess = self._sessions.get(session_id)
-        if sess is None:
-            return None
-        candidate = sess.base_dir / "tiles" / f"r.{rx}.{rz}.png"
-        return candidate if await aioos.path.exists(candidate) else None
-
     def attach_render_queue(
         self,
         session_id: str,

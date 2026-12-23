@@ -207,7 +207,7 @@ const CronManagement: React.FC = () => {
                 <Pause className="h-4 w-4" />
               </Button>
             )}
-            {!record.is_system && (record.status === 'paused' || record.status === 'cancelled' || (record.status === 'active' && record.registration_status && record.registration_status !== 'registered')) && (
+            {!record.is_system && (record.status === 'paused' || record.status === 'cancelled' || (record.status === 'active' && record.registration_status !== 'registered')) && (
               <Button
                 variant="ghost"
                 size="icon-sm"

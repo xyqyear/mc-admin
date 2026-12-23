@@ -1,6 +1,3 @@
-from tests.support.tasks import task_result
-
-"""Integration tests for template configuration endpoints."""
 import json
 import tempfile
 from pathlib import Path
@@ -11,9 +8,9 @@ from fastapi.testclient import TestClient
 
 from app.main import create_api_app
 from app.minecraft import DockerMCManager
-from app.operations.journal import OperationJournal
 from app.runtime_resources import current_runtime
 from tests.support.runtime import patch_runtime_resource
+from tests.support.tasks import task_result
 
 YAML_TEMPLATE = """
 version: '3.8'
@@ -72,10 +69,7 @@ async def test_db(db_session_factory):
 
 
 @pytest.fixture
-def test_client(temp_server_path, test_db):
-    """Create TestClient with mocked dependencies."""
-    current_runtime().journal = OperationJournal(test_db)
-
+def test_client(temp_server_path, durable_tasks):
     with (
         patch.object(current_runtime().settings, 'server_path', temp_server_path),
         patch.object(current_runtime().settings, 'master_token', 'test-master-token'),
@@ -231,9 +225,8 @@ class TestTemplateConfigPreview:
         assert 'VERSION: "1.21.1"' in response.json()["rendered_yaml"]
 
 
-async def test_legacy_snapshot_edit_rebuilds_without_requiring_server_port(test_db, temp_server_path):
+async def test_legacy_snapshot_edit_rebuilds_without_requiring_server_port(test_db, durable_tasks):
     from app.auth.service import get_system_user
-    from app.background_tasks import BackgroundTaskManager
     from app.configuration.api_models import TemplateConfigUpdateRequest
     from app.minecraft import MCServerStatus
     from app.routers.servers.template_config import update_template_config
@@ -245,7 +238,7 @@ async def test_legacy_snapshot_edit_rebuilds_without_requiring_server_port(test_
     )
     from app.templates.crud import create_template
 
-    manager = DockerMCManager(temp_server_path)
+    manager = DockerMCManager(current_runtime().settings.server_path)
     instance = manager.get_instance("legacy-template")
     legacy = get_traditional_yaml("legacy-template").replace('      SERVER_PORT: "25565"\n', '')
     await instance.create(legacy)
@@ -261,10 +254,8 @@ async def test_legacy_snapshot_edit_rebuilds_without_requiring_server_port(test_
                                    template_snapshot_json=snapshot.model_dump_json(),
                                    variable_values_json=json.dumps({"memory": "2G"}))
 
-    tasks = BackgroundTaskManager()
+    tasks = current_runtime().task_manager
     with (
-        patch_runtime_resource('docker_mc_manager', manager),
-        patch_runtime_resource('task_manager', tasks),
         patch_runtime_resource('docker_mc_manager', manager),
         patch("app.configuration.application.check_port_conflicts", AsyncMock(return_value=[])),
         patch.object(instance, "get_status", AsyncMock(return_value=MCServerStatus.EXISTS)),

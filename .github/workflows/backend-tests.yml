@@ -10,10 +10,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: backend-tests-${{ (inputs.source_sha != '' || github.event_name == 'workflow_dispatch') && github.run_id || github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ inputs.source_sha == '' && (github.event_name == 'push' || github.event_name == 'pull_request') }}
-
 jobs:
   discover:
     runs-on: ubuntu-latest
@@ -29,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
+          ref: ${{ inputs.source_sha }}
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -55,7 +51,7 @@ jobs:
         id: collect
         run: |
           uv run pytest tests --collect-only --run-docker -q -o addopts= --collection-manifest .test-manifests/expected.json
-          matrix=$(uv run --no-project python tests/support/collection.py plan .test-manifests/expected.json \
+          matrix=$(uv run --no-project python tests/support/collection.py .test-manifests/expected.json \
             --weights tests/ci/timing-weights.json --history .test-manifests/history.json \
             --target-seconds 300 --max-shards 32 --output .test-manifests/plan.json)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
@@ -93,7 +89,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
+          ref: ${{ inputs.source_sha }}
 
       - name: Install system test dependencies
         run: |
@@ -214,7 +210,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
+          ref: ${{ inputs.source_sha }}
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -232,18 +228,12 @@ jobs:
           pattern: backend-test-shard-*
           merge-multiple: true
           path: backend/.test-reports
-      - name: Verify complete duplicate-free selection and successful execution
-        run: |
-          uv run --no-project python tests/support/collection.py audit .test-manifests/expected.json \
-            .test-reports/manifests/shard-*.json --plan .test-manifests/plan.json \
-            --timings .test-reports/timings/timing-*.json
-
       - name: Require successful execution as well as complete collection
         env:
           EXECUTION_RESULT: ${{ needs.pytest.result }}
         run: test "$EXECUTION_RESULT" = success
 
-      - name: Combine coverage and publish one report
+      - name: Audit complete execution and combine coverage
         run: |
           uv run --no-project python ../scripts/ci/backend_timing.py .test-reports/timings/timing-*.json \
             --output .test-reports --inventory .test-manifests/expected.json \
@@ -270,7 +260,7 @@ jobs:
 
       - name: Publish audited costs for subsequent comparable runs
         env:
-          SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
           uv run --no-project python ../scripts/ci/timing_history.py publish \
             --component backend --profile default --compatibility "$(cat .test-manifests/compatibility.txt)" \

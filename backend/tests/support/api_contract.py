@@ -26,6 +26,7 @@ REPRESENTATIVE_PATHS = {
     "/archive/upload/{upload_id}",
     "/archive/upload/{upload_id}/verify",
     "/servers/{server_id}/compose",
+    "/servers/{server_id}/restart-schedule",
     "/servers/{server_id}/operations",
     "/servers/{server_id}/files/content",
     "/servers/{server_id}/files/download",
@@ -148,7 +149,7 @@ def capture() -> dict[str, Any]:
                 collect_references(child)
 
     collect_references(paths)
-    return {
+    return _wire_contract({
         "inventory": sorted(
             inventory, key=lambda entry: (entry["path"], entry["method"])
         ),
@@ -173,7 +174,16 @@ def capture() -> dict[str, Any]:
             "task_status": [status.value for status in TaskStatus],
             "task_type": [kind.value for kind in TaskType],
         },
-    }
+    })
+
+
+def _wire_contract(value: Any) -> Any:
+    if isinstance(value, list):
+        return [_wire_contract(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _wire_contract(item) for key, item in value.items()
+                if key not in {"title", "description"} or not isinstance(item, str)}
+    return value
 
 
 def main() -> None:

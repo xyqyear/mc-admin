@@ -6,7 +6,7 @@ import NextRunTimeDisplay from '@/features/schedules/ui/NextRunTimeDisplay'
 interface NextRunTimeCellProps {
   cronjobId: string
   status: string
-  registrationStatus?: RegistrationStatus
+  registrationStatus: RegistrationStatus
 }
 
 const NextRunTimeCell: React.FC<NextRunTimeCellProps> = ({
@@ -14,7 +14,7 @@ const NextRunTimeCell: React.FC<NextRunTimeCellProps> = ({
   status,
   registrationStatus,
 }) => {
-  const registered = !registrationStatus || registrationStatus === 'registered'
+  const registered = registrationStatus === 'registered'
   const { data: nextRunData, isLoading } = useCronJobNextRunTime(
     status.toLowerCase() === 'active' && registered ? cronjobId : null
   )

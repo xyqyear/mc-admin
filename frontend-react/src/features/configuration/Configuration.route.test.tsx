@@ -4,7 +4,7 @@ import { Route, Routes } from 'react-router'
 import { api, queryKeys } from '@/shared/http/api'
 import { createTestClient, httpResponse } from '@/test/http'
 import { TestProviders } from '@/test/TestProviders'
-import ServerCompose from '@/pages/server/servers/ServerCompose'
+import ServerCompose from '@/features/configuration/ConfigurationScreen'
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() }))
 vi.mock('sonner', () => ({ toast }))

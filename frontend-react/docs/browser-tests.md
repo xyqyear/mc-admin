@@ -75,7 +75,7 @@ transport failure, and real stop/start with unavailable then renewed samples.
 Fixture lifecycle commands wait for ready monitoring observations; the shared
 response never substitutes for task settlement.
 
-`release.spec.ts` compares deployed release JSON with selected source, then verifies upgrade notification and acknowledgment. It runs in complete browser qualification and metadata-only final-image checks with the same owned fixture and cleanup.
+`release.spec.ts` compares deployed release JSON with selected source, then verifies upgrade notification and acknowledgment. It runs against the candidate during full browser qualification, including release data changes.
 
 `task-progress.spec.ts` observes the built application's authenticated task SSE
 headers and one shared connection. A verified owned Restic process remains paused

@@ -4,7 +4,7 @@ Page at `/cron` for managing scheduled jobs backed by the backend's APScheduler 
 
 ## Status model
 
-Saved configuration status is separate from runtime registration. `status=active` means “已启用”; `registration_status` is `registered`, `pending`, `failed` or `inactive`, with an optional readable `registration_error`. List, detail and server restart cards show both states. Failed saved jobs remain visible; an enabled, unregistered user task exposes “重新启用” through the existing resume endpoint. Failed registration does not display a future execution countdown. Responses lacking these additive fields remain supported.
+Saved configuration status is separate from runtime registration. `status=active` means “已启用”; `registration_status` is `registered`, `pending`, `failed` or `inactive`, with a nullable `registration_error`. List, detail and server restart cards show both states. Failed saved jobs remain visible; an enabled, unregistered user task exposes “重新启用” through the existing resume endpoint. Failed registration does not display a future execution countdown.
 
 A user-managed job moves through `active → paused → active` (pause / resume) or `active → cancelled` (cancel; it can be resumed). The default filter on the list page hides cancelled rows so the table stays focused on operational jobs. Pause/resume/cancel are mutation-driven with `useConfirm` confirmations.
 

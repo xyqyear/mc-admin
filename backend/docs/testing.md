@@ -65,9 +65,7 @@ session. `runtime_config` initializes the real configuration manager against
 that same database. Request dependencies, services and background tasks consume
 the same Runtime database without separate HTTP or service factory patches.
 
-Durable-task API fixtures must also bind a real `OperationJournal` to that
-Runtime before submitting work. Creating tables alone does not enable the
-journal; without it, submission can fall back to an in-memory task manager.
+Use `durable_tasks` before accessing the task manager in API tests. It binds a real `OperationJournal` to the isolated runtime. Durable submissions require a journal.
 Check persisted terminal outcomes through an independent journal/session in
 addition to the response, completed task and filesystem effects.
 
@@ -116,7 +114,7 @@ configuration.
 
 Docker fixtures generate a random owner identifier and container names. They ask Docker to allocate available host ports and inspect the owned container's actual port bindings. They label containers and Compose networks, inspect ownership before removal, and remove verified Docker IDs. A same-name resource belonging to someone else is rejected. Cleanup attempts the other registered resources if one removal fails. No fixture removes `mc-testserver1` or `/tmp/test_temp_dir`. Tests execute sequentially inside each runner; independent CI runners provide the parallelism, without pytest workers sharing a Docker host.
 
-`tests/testing/test_isolation.py` verifies default paths, CLI/SDK guards, owner mismatch refusal, cleanup continuation, and a subprocess run of the ordinary instance tests with a fake Docker executable. Its fault-injection subprocesses replace the snapshot restriction with an always-allow function and disable audit matching. Both regression suites must return a failing exit status. Snapshot window cases assert both sides of each configured time boundary; audit cases assert decisions and emitted files instead of printing mismatches.
+`tests/testing/test_isolation.py` covers default paths, CLI/SDK guards, owner mismatch refusal and continued cleanup after failure.
 
 ## Lifecycle assertions
 
@@ -141,13 +139,7 @@ owns cross-family budgets and full qualification.
 
 ## Executable module boundaries
 
-`tests/architecture/test_import_boundaries.py` scans production Python imports. Feature modules cannot import HTTP routers, another feature's private symbols or private modules, retired compatibility modules, or the eager application metadata registry. Runtime resources use named, typed accessors; transparent proxies and import-time factory registration are rejected. The rule checks both full module imports and aliases such as `from app.servers import rebuild`. Fault snippets prove each prohibited dependency is detected. Architecture tests automatically enter the CI shard plan.
-
-```bash
-uv run pytest tests/architecture
-```
-
-These checks enforce dependency direction. Runtime isolation, command ownership, persistence, cancellation, and API behavior still require the corresponding integration tests.
+`tests/architecture/test_import_boundaries.py` checks imports between domains, HTTP routers and the database metadata registry. Business integration tests cover runtime ownership and persistent effects.
 
 `tests/operations/test_target_revalidation_cancellation.py` holds real SQLite server-query results before cursor consumption and cancels durable tasks at startup and resource-lease acquisition. It checks the cancelled journal result, absence of external work, lease release and an independent database writer. Asyncio and AnyIO cancellation, repeated cancellation during session close, close failures and server-identity conflicts retain their original semantics; test gates select the boundary without production sleeps or retries.
 
@@ -156,7 +148,7 @@ These checks enforce dependency direction. Runtime isolation, command ownership,
 `tests/contracts/fixtures/api-contract.json` contains:
 
 - All declared HTTP operations and WebSocket routes, including their dependencies, role restrictions, and cookie-CSRF applicability.
-- Request/response schemas and recursively referenced models for representative authentication, task, upload, Compose, operation, file, maintenance, self-check, DNS, map and world-restore paths, including 202 acceptance for non-snapshot tasks.
+- Request/response schemas and referenced models (excluding descriptive titles and text) for representative authentication, task, upload, Compose, operation, file, maintenance, self-check, DNS, map and world-restore paths, including 202 acceptance for non-snapshot tasks.
 - Public event, task progress/result, and task status/type schemas.
 
 `test_api_contract.py` compares the live declarations and schemas directly with the reviewed fixture; provenance is recorded alongside it. A declaration comparison cannot prove every role combination or stream lifecycle works at runtime. Domain integration tests and Go API E2E remain responsible for those behaviors; see [administration-contracts.md](administration-contracts.md).
@@ -190,4 +182,4 @@ Each independent backend shard executes its tests sequentially; no pytest worker
 
 ## Unified world recovery regression ownership
 
-`tests/snapshots/test_world_commands.py`, `test_world_absence.py`, `test_world_rollback.py` and `test_world_recovery_lifecycle.py` exercise the common task entrypoints with real Restic and mcmap: four selection scopes, multiple roots/dimensions, unselected data, source absence, repeated rollback, complete selected sidecars, negative-coordinate external MCC chunks and precise cache cleanup. Shared task-completion and selection helpers live in `tests/snapshots/support.py`. `test_world_exclusion_policy.py` verifies exclusion-independent world snapshots, previews, source absence and repeated safety rollback. `test_world_history.py` covers legacy scope decoding, corrupt absence evidence, generation changes and safety failures/cancellation without live markers. `test_world_endpoints.py` verifies 202 acceptance, maintenance/stopped conflicts and shared history. `tests/world/` retains layout, selection confinement, preview, identity and cache adapter coverage. `tests/snapshots/test_previews.py` and related preview tests cover task preparation, binding freshness, pagination, TTL, selected map copies and cleanup before terminal cancellation. `test_observation_endpoints.py` verifies database-only active discovery, filtered history and lightweight protection feedback. `test_deletion_guards.py` exercises accepted/queued/global references before and during deletion admission.
+`tests/snapshots/test_world_commands.py`, `test_world_logical_exclusions.py`, `test_world_file_links.py`, `test_world_absence.py`, `test_world_rollback.py` and `test_world_recovery_lifecycle.py` exercise the common task entrypoints with real Restic and mcmap: four selection scopes, multiple roots/dimensions, unselected data, source absence, repeated rollback, complete selected sidecars, negative-coordinate external MCC chunks and precise cache cleanup. Shared task-completion and selection helpers live in `tests/snapshots/support.py`. `test_world_exclusion_policy.py` verifies exclusion-independent world snapshots, previews, source absence and repeated safety rollback. `test_world_history.py` covers legacy scope decoding, corrupt absence evidence, generation changes and safety failures/cancellation without live markers. `test_world_endpoints.py` verifies 202 acceptance, maintenance/stopped conflicts and shared history. `tests/world/` retains layout, selection confinement, preview, identity and cache adapter coverage. `tests/snapshots/test_previews.py` and related preview tests cover task preparation, binding freshness, pagination, TTL, selected map copies and cleanup before terminal cancellation. `test_observation_endpoints.py` verifies database-only active discovery, filtered history and lightweight protection feedback. `test_deletion_guards.py` exercises accepted/queued/global references before and during deletion admission.

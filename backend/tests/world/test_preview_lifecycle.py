@@ -289,22 +289,6 @@ async def test_disk_guard_uses_dynamic_region_size(manager, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_get_tile_path_returns_none_when_missing(manager):
-    session_dir = await manager.create_session("srv1")
-    sid = session_dir.name
-    assert await manager.get_tile_path(sid, 0, 0) is None
-    tile = session_dir / "tiles" / "r.0.0.png"
-    tile.parent.mkdir()
-    tile.write_bytes(b"PNG-stub")
-    assert await manager.get_tile_path(sid, 0, 0) == tile
-
-
-@pytest.mark.asyncio
-async def test_get_tile_path_unknown_session_returns_none(manager):
-    assert await manager.get_tile_path("nonexistent", 0, 0) is None
-
-
-@pytest.mark.asyncio
 async def test_janitor_loop_starts_and_stops_cleanly(manager):
     task = manager.start_janitor()
     assert not task.done()

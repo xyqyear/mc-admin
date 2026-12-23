@@ -4,33 +4,15 @@ The application ships as a single-platform `linux/amd64` OCI archive. Complete q
 
 ## Content identities and source provenance
 
-`scripts/release/content.py` hashes sorted committed Git entries, including paths, modes and object identities. Verification identity includes application code, tests, fixtures, locks, Dockerfiles, workflows, release tooling and all unknown inputs. Only regular non-executable Markdown in designated documentation locations and the single release-data file are excluded. Markdown fixtures remain inputs. The policy version and its implementation participate in the identity.
-
-Release identity combines verification identity with `frontend-react/public/static/release.json`. The file must be regular and non-executable. Python qualification and the UI validate its fields, unique complete SemVer versions and dates. A release tag must equal the greatest displayed version. Commit IDs remain provenance, not cache keys. The original full source fingerprint still rejects dirty or changing build sources.
-
-`candidate.json` records target source, archive checksum, OCI manifest/config digests and Go executable checksum. Rebound/derived candidates retain `build_source`, the original application build source. Rebinding documentation-equivalent commits leaves OCI revision labels and image bytes unchanged. Target and build source remain separately visible in receipts and promotion evidence.
+`scripts/release/content.py` fingerprints committed paths, modes and Git objects including application, version data, tests, fixtures, tools, workflows and unknown files. Only designated regular documentation is excluded. An executable Markdown file or a Markdown fixture still changes identity.
 
 ## Qualification routes
 
-`.github/workflows/docker-image.yml` is the shared push, PR, manual and tag entry point. It computes identity, serializes equivalent calls to `qualification.yml`, and promotes only semantic version tags. Manual `publish=false` is qualification only; `force_full=true` bypasses history. See [CI validation](ci.md#validation) for delivery and waiting.
+Push, PR, manual and tag runs serialize equivalent content and recheck existing evidence under the lock. A miss or `force_full=true` builds one candidate and requires candidate, static, backend, API and browser success. See [validation](ci.md#validation).
 
-The resolver repeats lookup under the content lock:
+Reuse requires the same content, a trusted successful producer in this repository, and an original full verification less than 30 days old. The coordinator checks sources, run attempts, artifact bytes, OCI digests and runner checksum. A missing or expired candidate causes full verification. Corrupt evidence blocks promotion. The receipt records the target and original build separately, keeping the original age and bytes.
 
-- `full`: build one candidate and execute the exact set (`candidate`, `static`, `backend`, `api`, `browser`). Missing, failed, cancelled or skipped execution cannot issue a receipt. API qualification includes every current case except DNSPod, which requires explicit selection.
-- `reuse`: verify a trusted receipt and candidate with the same release identity, retain the image digest and bind target source without claiming new test execution.
-- `metadata`: reuse complete business qualification, derive a bounded data-only image, run version-data/notification tests and real-image browser smoke, and verify owned cleanup.
-
-`application-qualification-<verification identity>` contains versioned `qualification.json`: current identity/producer/target candidate, original complete qualification with source/run/attempt/time and five gates, actual executed gates, and any inherited final-image metadata evidence. Restoration validates the artifact checksum, originating run/attempt/source, successful completion of this repository's coordinator, original run provenance and independently recomputed Git identities. PR/fork, other workflow, failed or incomplete sources cannot authorize reuse. Candidate metadata, archive checksum/blobs and runner bytes must match. Missing/expired evidence causes full validation; corrupt or inconsistent evidence fails closed.
-
-Candidates, receipts and resolutions retain 30 days. Reuse never refreshes the original full qualification timestamp, including after metadata derivation. Legacy receipts are ineligible. Trusted historical commits missing after squash or branch deletion are fetched by their verified full SHA; unavailable source causes a history miss. This is historical evidence about tested content; external providers and hosted runners can change. Scheduled provider tests and forced qualification remain available.
-
-## Metadata-only image verification
-
-`release.json` uses the application's existing `/static/` mount. Comparison and rendering remain application code and participate in verification identity. The UI requests same-origin JSON without HTTP cache reuse and does not acknowledge unavailable or invalid data. See [version notifications](../frontend-react/docs/version-updates.md).
-
-`scripts/release/metadata.py` appends one deterministic OCI layer containing only `/app/static/static/release.json`. Previous layers and bytes, runtime command/environment/configuration and runner remain unchanged. Config changes only append the rootfs diff ID and history entry; the manifest changes its config descriptor and adds that layer. No dependency installation, application compilation or registry candidate push occurs. Structural verification rejects other changes.
-
-`release-metadata.yml` loads the final image and runs `browser/release.spec.ts` through the owned Go fixture. The browser compares actual served JSON with selected source and checks upgrade notification, version/notes and acknowledgment. Runtime identity and cleanup are verified before accepting smoke evidence. Later reuse preserves this evidence.
+Version data at `frontend-react/public/static/release.json` participates in full validation. The build serves it at `/static/release.json`. The [notification tests](../frontend-react/docs/version-updates.md) and `browser/release.spec.ts` check the actual release entries, upgrade prompt and acknowledgment.
 
 ## Publication and immutable candidate checks
 
@@ -83,7 +65,7 @@ Run only change-related API, browser, workload or deployment checks against the 
 
 ## Executable gate checks
 
-`backend/tests/ci/test_release_gates.py` injects unsuccessful results for every required gate, checks source/artifact mismatches, and checks the workflow's dependency graph and absence of a publication rebuild. Its subprocess checks run the actual promotion CLI with synthetic archives and a recording external-command adapter: invalid source inputs never reach that adapter, while valid clean or explicitly local inputs do. `scripts/release/verify_local.py` additionally runs a disposable loopback registry, confirms rejected gates create no registry repository, loads a synthetic OCI image, and verifies that a successful copy retains the exact manifest digest. The registry is labeled with a random owner, bound to loopback, and removed only after its identity is checked; its data and temporary local image tag are also removed.
+`backend/tests/ci/test_release_gates.py` injects unsuccessful results for every required gate, checks source/artifact mismatches and verifies tag policy. Its subprocess checks run the actual promotion CLI with synthetic archives and a recording external-command adapter: invalid source inputs never reach that adapter, while valid clean or explicitly local inputs do. `scripts/release/verify_local.py` additionally runs a disposable loopback registry, confirms rejected gates create no registry repository, loads a synthetic OCI image, and verifies that a successful copy retains the exact manifest digest. The registry is labeled with a random owner, bound to loopback, and removed only after its identity is checked; its data and temporary local image tag are also removed.
 
 ```bash
 cd backend

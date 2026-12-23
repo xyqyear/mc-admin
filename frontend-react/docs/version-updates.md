@@ -34,7 +34,7 @@ Two buttons: Close (mark as seen), Remind Later (1-hour snooze).
 
 Append objects to `public/static/release.json`. Required string fields are `version`, `date`, `title` and `description`; optional `features`, `fixes` and `improvements` are string arrays. Use unique complete SemVer versions without build metadata and ISO dates. Comparison, URL and rendering logic stays in TypeScript. The tag must match the greatest version.
 
-Metadata-only changes reuse business qualification and receive data validation plus final-image notification smoke verification. See [release qualification](../../docs/release.md).
+Release notes are part of the application image. Changes run full [release qualification](../../docs/release.md), including the browser notification journey.
 
 Append each release to the list. `currentVersion` is the greatest version under `compareVersions`, independent of list position; the dialog sorts matching entries newest-first.
 

@@ -6,56 +6,8 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
-
-
-def test_api_cases_share_one_matrix_with_dependency_scoped_credentials():
-    workflow = yaml.safe_load((ROOT / ".github/workflows/e2e-tests.yml").read_text())
-    events = workflow["on"]
-    coordinator = yaml.safe_load((ROOT / ".github/workflows/docker-image.yml").read_text())[True]
-    assert "pull_request" in coordinator and "pull_request_target" not in coordinator
-    assert "push" not in events and "pull_request" not in events
-    assert events["workflow_call"]["inputs"]["qualification"]["default"] is False
-    assert not (ROOT / ".github/workflows/dns-tests.yml").exists()
-    jobs = workflow["jobs"]
-    assert [name for name, job in jobs.items() if "strategy" in job] == ["api"]
-    job = jobs["api"]
-    assert job["environment"]["name"] == "dns-e2e"
-    assert "matrix.environment" not in json.dumps(job)
-    assert job["strategy"]["fail-fast"] is False
-    assert job["strategy"]["max-parallel"] == 16
-    assert "fromJSON(needs.plan.outputs.matrix)" in job["strategy"]["matrix"]
-    assert job["env"]["E2E_PROVIDERS"] == "${{ toJSON(matrix.providers) }}"
-    credential_steps = [step for step in job["steps"] if "HUAWEICLOUD_SK" in step.get("env", {})]
-    assert len(credential_steps) == 2
-    assert credential_steps[0]["run"] == "bash scripts/ci/api_shard.sh run"
-    assert "always()" in credential_steps[1]["if"]
-    assert credential_steps[1]["run"] == "bash scripts/ci/api_shard.sh recover"
-    for step in credential_steps:
-        for key in ("HUAWEICLOUD_AK", "HUAWEICLOUD_SK", "HUAWEICLOUD_DNS_ZONE"):
-            assert "contains(matrix.providers, 'huawei')" in step["env"][key]
-        external = step["env"]["E2E_EXTERNAL_CONFIG"]
-        assert "github.event_name == 'workflow_dispatch'" in external
-        assert "inputs.selection == 'dnspod'" in external
-        assert "contains(matrix.providers, 'dnspod')" in external
-    script = (ROOT / "scripts/ci/api_shard.sh").read_text()
-    assert "trap recover EXIT" in script and "scripts/ci/recover_dns.sh" in script
-    assert "--execution-plan api-planning/plan.json" in script
-    for name, other in jobs.items():
-        if name != "api":
-            assert "environment" not in other
-            assert not any("HUAWEICLOUD_AK" in step.get("env", {}) or "HUAWEICLOUD_SK" in step.get("env", {}) for step in other.get("steps", []))
-    for step in job["steps"]:
-        if "upload-artifact" in step.get("uses", ""):
-            assert "/runtime" not in step["with"]["path"]
-            assert "/cloud/" in step["with"]["path"]
-    assert set(jobs["coverage"]["needs"]) == {"build", "plan", "api"}
-    audit = next(step["run"] for step in jobs["coverage"]["steps"] if "ci-audit" in step.get("run", ""))
-    assert 'profile="$REQUESTED_PROFILE"' in audit
-    assert 'test "$EXECUTION_RESULT" = success' in audit
-    assert '--profile "$profile"' in audit
 
 
 def test_external_configuration_uses_private_environment_values(tmp_path, monkeypatch):

@@ -1,6 +1,5 @@
 {
-  "base_commit": "169b05ff557c9d8a3f2b7e50bf7abe39ffe85af3",
-  "source": "Reviewed working tree for typed settings resources and direct template/job editing",
-  "captured_on": "2026-11-08",
+  "base_commit": "0face0e9c8a600fd57732f488bae4b584f6a2459",
+  "source": "Current wire schemas including required schedule registration state, excluding descriptive schema text",
   "scope": "All declared HTTP/WebSocket routes and auth/CSRF declarations; representative OpenAPI including authenticated task events, non-snapshot task acceptance, file batch deletion, complete download manifests, generation-bound downloads, multi-path compression with validated browser-local timestamps, snapshot notes, authenticated logical target rules, world-only validity checks without skip fields and server detail generations; public event, task SSE frames and task payload schemas"
 }

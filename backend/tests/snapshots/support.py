@@ -22,12 +22,12 @@ async def complete(case, accepted, *, success=True):
     return result.data
 
 
-def scope(kind="world"):
+def scope(kind="world", world_name="world"):
     return WorldScope(
         server_id="survival",
         selection=RestorationSelection(
             type=RestorationType(kind),
-            region_dir_relpath=None if kind == "world" else "world/region",
+            region_dir_relpath=None if kind == "world" else f"{world_name}/region",
             regions=[(0, 0)] if kind == "regions" else [],
             chunks=[(0, 0)] if kind == "chunks" else [],
         ),

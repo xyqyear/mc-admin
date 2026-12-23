@@ -249,6 +249,7 @@ func schedules(ctx context.Context, t *engine.Scope) error {
 		ID     string `json:"cronjob_id"`
 		Status string `json:"status"`
 		Cron   string `json:"cron"`
+		Time   string `json:"scheduled_time"`
 		Next   any    `json:"next_run_time"`
 	}
 	var current schedule
@@ -266,7 +267,7 @@ func schedules(ctx context.Context, t *engine.Scope) error {
 	if err = c.JSON(ctx, "POST", base+"/restart-schedule", map[string]string{"custom_cron": "23 5 * * *"}, &current, 200); err != nil {
 		return err
 	}
-	if current.ID != created.Schedule || current.Cron != "23 5 * * *" || current.Next == nil {
+	if current.ID != created.Schedule || current.Cron != "23 5 * * *" || current.Time != "05:23" || current.Next == nil {
 		return fmt.Errorf("schedule update recreated ID or lost next execution")
 	}
 	if err = c.JSON(ctx, "DELETE", base+"/restart-schedule", nil, nil, 200); err != nil {
@@ -291,6 +292,13 @@ func schedules(ctx context.Context, t *engine.Scope) error {
 	}
 	if current.Cron == "" || current.Status != "active" {
 		return fmt.Errorf("automatic restart schedule invalid")
+	}
+	var saved schedule
+	if err = c.JSON(ctx, "GET", base+"/restart-schedule", nil, &saved, 200); err != nil {
+		return err
+	}
+	if saved.ID != current.ID || saved.Cron != current.Cron || saved.Time == "" || saved.Time != current.Time {
+		return fmt.Errorf("restart schedule changed after reload: %+v -> %+v", current, saved)
 	}
 	var removed struct {
 		IDs []string `json:"cancelled_restart_cronjob_ids"`

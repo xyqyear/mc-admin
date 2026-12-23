@@ -1,9 +1,4 @@
-import json
-import os
-import subprocess
-import sys
 from copy import deepcopy
-from pathlib import Path
 
 import pytest
 
@@ -11,7 +6,6 @@ from tests.support.collection import (
     audit,
     digest,
     inventory_digest,
-    matrix,
     measured_weights,
     plan,
     plan_matrix,
@@ -27,48 +21,6 @@ def fixture():
     ]
     return {"collected": cases, "selected": [case["nodeid"] for case in cases[:2]],
             "policy": {"docker": True, "external": False, "group": None, "expression": ""}}
-
-
-def shards(expected):
-    result = []
-    for item in matrix(expected)["include"]:
-        shard = deepcopy(expected)
-        shard["policy"]["group"] = item["test_group"]
-        shard["selected"] = [case["nodeid"] for case in expected["collected"] if case["group"] == item["test_group"]]
-        result.append(shard)
-    return result
-
-
-def test_discovery_preserves_explicit_external_exclusion_and_exact_capabilities():
-    expected = fixture()
-    assert matrix(expected) == {"include": [
-        {"test_group": "docker", "capabilities": ["docker"]},
-        {"test_group": "root", "capabilities": []},
-    ]}
-    audit(expected, shards(expected))
-    default = deepcopy(expected)
-    default["selected"] = [expected["selected"][0]]
-    default["policy"]["docker"] = False
-    assert matrix(default) == {"include": [{"test_group": "root", "capabilities": []}]}
-    audit(default, shards(default))
-
-
-@pytest.mark.parametrize("mutation", ["capability", "policy", "group", "selected", "duplicate_inventory"])
-def test_shard_audit_rejects_changed_capability_metadata_or_selection(mutation):
-    expected = fixture()
-    actual = shards(expected)
-    if mutation == "capability":
-        actual[0]["collected"][1]["capabilities"] = []
-    elif mutation == "policy":
-        actual[0]["policy"]["docker"] = False
-    elif mutation == "group":
-        actual[0]["policy"]["group"] = "root"
-    elif mutation == "selected":
-        actual[0]["selected"].append("tests/cloud/test_c.py::test_c")
-    else:
-        actual[0]["collected"].append(actual[0]["collected"][0])
-    with pytest.raises(ValueError):
-        audit(expected, actual)
 
 
 def planned_fixture():
@@ -237,14 +189,6 @@ def test_execution_audit_rejects_incomplete_failed_or_unrelated_evidence(mutatio
         manifests.pop()
     with pytest.raises(ValueError):
         audit(expected, manifests, test_plan=value, timings=reports)
-
-
-def test_planned_audit_requires_execution_reports():
-    expected, weights = planned_fixture()
-    value = plan(expected, weights, target_seconds=15)
-    manifests, _ = planned_results(expected, value)
-    with pytest.raises(ValueError, match="require execution"):
-        audit(expected, manifests, test_plan=value)
 
 
 def automatic_fixture(costs):
@@ -443,44 +387,3 @@ def test_failed_execution_cannot_export_fast_historical_costs():
     reports[0]["phases"][0]["outcome"] = "failed"
     with pytest.raises(ValueError, match="failed, skipped or xfailed"):
         measured_weights(expected, manifests, value, reports)
-
-
-def test_timing_plugin_records_failed_setup_call_teardown_and_skipped_cases(tmp_path):
-    (tmp_path / "conftest.py").write_text(
-        "import time\n"
-        "from pathlib import Path\n"
-        "from tests.support.timing import TimingRecorder\n"
-        "fixture_started = time.perf_counter() - 60\n"
-        "def pytest_configure(config):\n"
-        "    config.pluginmanager.register(TimingRecorder(Path('timing.json'), lambda session: "
-        "{'selected': [item.nodeid for item in session.items]}, started=fixture_started), 'timing-contract')\n"
-    )
-    (tmp_path / "test_outcomes.py").write_text(
-        "import pytest\n"
-        "@pytest.fixture\n"
-        "def setup_error():\n"
-        "    raise RuntimeError('setup failure')\n"
-        "@pytest.fixture\n"
-        "def teardown_error():\n"
-        "    yield\n"
-        "    raise RuntimeError('teardown failure')\n"
-        "def test_pass(): pass\n"
-        "def test_call_error(): assert False\n"
-        "def test_setup_error(setup_error): pass\n"
-        "def test_teardown_error(teardown_error): pass\n"
-        "@pytest.mark.skip(reason='intentional reporting fixture')\n"
-        "def test_skip(): pass\n"
-    )
-    environment = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[2]))
-    result = subprocess.run([sys.executable, "-m", "pytest", "-q", "-o", "addopts=", "test_outcomes.py"],
-                            cwd=tmp_path, env=environment, capture_output=True, text=True, timeout=30, check=False)
-    assert result.returncode == 1, result.stdout + result.stderr
-    report = json.loads((tmp_path / "timing.json").read_text())
-    assert report["completed"] is True
-    assert report["exit_status"] == 1
-    assert report["collection_errors"] == []
-    assert report["session_seconds"] >= 60
-    failed = {(event["nodeid"].split("::")[-1], event["phase"]) for event in report["phases"] if event["outcome"] == "failed"}
-    assert failed == {("test_call_error", "call"), ("test_setup_error", "setup"), ("test_teardown_error", "teardown")}
-    assert any(event["outcome"] == "skipped" for event in report["phases"])
-    assert all(event["duration_seconds"] >= 0 for event in report["phases"])

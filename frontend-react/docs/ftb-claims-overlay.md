@@ -151,8 +151,7 @@ features/world/layers/claims/
 └── useClaimsOverlay.ts    # owns refs, popover state, imperative methods
 ```
 
-The page glue in `pages/server/servers/ServerWorldRestore.tsx` is small: an
-extra `<Card>` around `<TeamClusterList>` in the side column when
+`features/world/restore/WorldRestoreScreen.tsx` renders an extra `<Card>` around `<TeamClusterList>` in the side column when
 `claimsQ.data?.available`, and the wired-up `<ClusterPopover>` at the bottom
 of the JSX tree. Everything else flows through `useClaimsOverlay` and the
 existing selection store.

@@ -13,7 +13,6 @@ import type { FileSearchBoxRef } from '@/features/files/components/FileSearchBox
 import type { FileItem } from '@/features/files/contracts'
 import { useFileList } from '@/features/files/queries'
 import { searchFiles } from '@/features/files/search'
-import { useFileEditor } from '@/features/files/useFileEditor'
 import { useFileNavigation } from '@/features/files/useFileNavigation'
 import { usePageDragUpload } from '@/shared/hooks/usePageDragUpload'
 import { useQueryClient } from '@tanstack/react-query'
@@ -28,7 +27,7 @@ export function useFileBrowser(id: string | undefined) {
 
   const [selection, setSelection] = useState<{ identity: string; paths: string[] }>({ identity: '', paths: [] })
   const navigation = useFileNavigation(() => setSelection({ identity: '', paths: [] }))
-  const { currentPath, searchQuery, useRegex, inputSearchTerm, updatePath, handleSearchChange, handleSearch, handleRegexChange, handleSearchClear } = navigation
+  const { currentPath, searchQuery, useRegex, updatePath } = navigation
   const selectionIdentity = JSON.stringify([id, currentPath, searchQuery, useRegex])
   if (selection.identity !== selectionIdentity) setSelection({ identity: selectionIdentity, paths: [] })
   const selectedFiles = selection.identity === selectionIdentity ? selection.paths : []
@@ -36,8 +35,6 @@ export function useFileBrowser(id: string | undefined) {
   const handleBatchDeleted = (paths: string[]) => setSelection(previous => previous.identity === selectionIdentity
     ? { ...previous, paths: previous.paths.filter(path => !paths.some(root => includesFilePath(root, path))) }
     : previous)
-  const editor = useFileEditor(id)
-  const { editingFile, isEditDialogOpen, isDiffDialogOpen, setIsDiffDialogOpen, fileContent, setFileContent, originalFileContent, isLoadingContent, contentError, refetchContent, editorDraft, updateFileMutation, getCurrentFileLanguageConfig, handleFileEdit, handleFileSave, handleShowDiff, closeEditor } = editor
 
   const { data: fileData, isLoading: isLoadingFiles, isFetching: isFetchingFiles, error: filesError, refetch } = useFileList(id, currentPath)
 
@@ -63,19 +60,14 @@ export function useFileBrowser(id: string | undefined) {
   const createArchiveMutation = useCreateArchive()
 
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
-  const [isRenameDialogOpen, setIsRenameDialogOpen] = useState(false)
   const [renamingFile, setRenamingFile] = useState<FileItem | null>(null)
   const [pageSize, setPageSize] = useState(20)
   const [currentPage, setCurrentPage] = useState(1)
 
   const [isArchiveDialogOpen, setIsArchiveDialogOpen] = useState(false)
   const [populateTaskId, setPopulateTaskId] = useState<string | null>(null)
-  const [isPopulateProgressDialogOpen, setIsPopulateProgressDialogOpen] = useState(false)
 
-  const [isCompressionConfirmDialogOpen, setIsCompressionConfirmDialogOpen] = useState(false)
-  const [isCompressionResultDialogOpen, setIsCompressionResultDialogOpen] = useState(false)
-  const [compressionFile, setCompressionFile] = useState<FileItem | null>(null)
-  const [compressionType, setCompressionType] = useState<'file' | 'folder' | 'server'>('file')
+  const [compression, setCompression] = useState<FileItem | 'server' | null>(null)
   const [compressionResult, setCompressionResult] = useState<{ filename: string, message: string } | null>(null)
   const [compressionTaskId, setCompressionTaskId] = useState<string | null>(null)
   const compressionSubmitting = React.useRef(false)
@@ -108,10 +100,9 @@ export function useFileBrowser(id: string | undefined) {
     if (compressionTask.status === 'completed' && compressionTask.result) {
       setCompressionResult({
         filename: compressionTask.result.filename as string,
-        message: 'Compression complete'
+        message: '压缩完成'
       })
-      setIsCompressionConfirmDialogOpen(false)
-      setIsCompressionResultDialogOpen(true)
+      setCompression(null)
       setCompressionTaskId(null)
     } else if (compressionTask.status === 'failed') {
       toast.error(`压缩失败: ${compressionTask.error}`)
@@ -165,18 +156,12 @@ export function useFileBrowser(id: string | undefined) {
     if (id) downloadFile(file.path, file.name)
   }
 
-  const handleFileRename = (file: FileItem) => {
-    setRenamingFile(file)
-    setIsRenameDialogOpen(true)
-  }
-
   const handleRenameSubmit = (newName: string) => {
     if (!renamingFile || !id) return
     renameFileMutation.mutate({
       old_path: renamingFile.path,
       new_name: newName
     })
-    setIsRenameDialogOpen(false)
     setRenamingFile(null)
   }
 
@@ -218,49 +203,26 @@ export function useFileBrowser(id: string | undefined) {
         archiveFilename: filename,
       })
       setPopulateTaskId(result.task_id)
-      setIsPopulateProgressDialogOpen(true)
     } catch (error: any) {
       toast.error(`文件替换失败: ${error.message || '未知错误'}`)
     }
   }
 
-  const handlePopulateComplete = () => {
-    setIsPopulateProgressDialogOpen(false)
-    setPopulateTaskId(null)
-  }
+  const closePopulate = () => setPopulateTaskId(null)
 
-  const handlePopulateClose = () => {
-    setIsPopulateProgressDialogOpen(false)
-    setPopulateTaskId(null)
-  }
-
-  const handleCompress = (file?: FileItem, compressionType?: 'file' | 'folder' | 'server') => {
-    setCompressionFile(file || null)
-    setCompressionType(compressionType || (file?.type === 'directory' ? 'folder' : 'file'))
-    setIsCompressionConfirmDialogOpen(true)
+  const closeCompression = () => {
+    setCompression(null)
+    setCompressionTaskId(null)
   }
 
   const handleCompressionConfirm = async () => {
-    if (!id || compressionSubmitting.current || compressionTaskId) return
+    if (!id || !compression || compressionSubmitting.current || compressionTaskId) return
     compressionSubmitting.current = true
-
-    let compressionPath: string | null = null
-    switch (compressionType) {
-      case 'file':
-        compressionPath = compressionFile?.path || null
-        break
-      case 'folder':
-        compressionPath = compressionFile?.path || currentPath
-        break
-      case 'server':
-        compressionPath = null
-        break
-    }
 
     try {
       const result = await createArchiveMutation.mutateAsync({
         server_id: id,
-        path: compressionPath
+        path: compression === 'server' ? null : compression.path
       })
       setCompressionTaskId(result.task_id)
     } catch (error: any) {
@@ -282,7 +244,6 @@ export function useFileBrowser(id: string | undefined) {
   const parentPath = currentPath.split('/').slice(0, -1).join('/') || '/'
   const handleNavigateToParent = () => handleNavigateToPath(parentPath)
 
-  const handleCompressServer = () => handleCompress(undefined, 'server')
   const handleReplaceServerFiles = () => setIsArchiveDialogOpen(true)
 
   const handleRestoreOwnership = () => {
@@ -307,7 +268,6 @@ export function useFileBrowser(id: string | undefined) {
   }
 
   return {
-    id,
     filesError,
     fileData,
     isDragging,
@@ -316,7 +276,6 @@ export function useFileBrowser(id: string | undefined) {
     serverInfo,
     currentPath,
     parentPath,
-    getPathHref: navigation.getPathHref,
     selectedFiles,
     isFetchingFiles,
     createArchiveMutation,
@@ -331,18 +290,12 @@ export function useFileBrowser(id: string | undefined) {
     directoryDownloadRequest,
     setDirectoryDownloadRequest,
     directoryDownloadReason: directoryDownload.reason,
-    handleCompressServer,
+    handleCompressServer: () => setCompression('server'),
     handleReplaceServerFiles,
     handleRestoreOwnership,
-    refetch,
     handleNavigateToPath,
     searchBoxRef,
-    inputSearchTerm,
-    useRegex,
-    handleSearchChange,
-    handleRegexChange,
-    handleSearchClear,
-    handleSearch,
+    navigation,
     setIsDeepSearchDialogOpen,
     filteredFileData,
     isLoadingFiles,
@@ -351,55 +304,27 @@ export function useFileBrowser(id: string | undefined) {
     pageSize,
     setCurrentPage,
     setPageSize,
-    handleFileEdit,
     handleFileDelete,
     handleFileDownload,
-    handleFileRename,
     handleFolderOpen,
-    handleCompress,
+    handleCompress: (file: FileItem) => setCompression(file),
     isCreateDialogOpen,
     handleCreateFile,
     createFileMutation,
-    isRenameDialogOpen,
-    setIsRenameDialogOpen,
     setRenamingFile,
     handleRenameSubmit,
     renamingFile,
     renameFileMutation,
-    isEditDialogOpen,
-    closeEditor,
-    handleFileSave,
-    handleShowDiff,
-    editingFile,
-    fileContent,
-    setFileContent,
-    originalFileContent,
-    isLoadingContent,
-    editorDraft,
-    contentError,
-    refetchContent,
-    updateFileMutation,
-    getCurrentFileLanguageConfig,
-    isDiffDialogOpen,
-    setIsDiffDialogOpen,
     isArchiveDialogOpen,
     setIsArchiveDialogOpen,
     handleArchiveSelect,
-    isPopulateProgressDialogOpen,
     populateTaskId,
-    handlePopulateClose,
-    handlePopulateComplete,
-    isCompressionConfirmDialogOpen,
-    setIsCompressionConfirmDialogOpen,
-    setCompressionFile,
-    setCompressionTaskId,
+    closePopulate,
+    compression,
+    closeCompression,
     handleCompressionConfirm,
     compressionTask,
     compressionTaskId,
-    compressionFile,
-    compressionType,
-    isCompressionResultDialogOpen,
-    setIsCompressionResultDialogOpen,
     setCompressionResult,
     compressionResult,
     handleDownloadCompressed,

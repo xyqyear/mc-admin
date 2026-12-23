@@ -27,18 +27,6 @@ def selected(manifest: dict[str, Any]) -> list[str]:
     return ids
 
 
-def matrix(manifest: dict[str, Any]) -> dict[str, Any]:
-    groups: dict[str, set[str]] = {}
-    records = inventory(manifest)
-    for nodeid in selected(manifest):
-        case = records[nodeid]
-        groups.setdefault(case["group"], set()).update(case["capabilities"])
-    return {"include": [
-        {"test_group": group, "capabilities": sorted(required)}
-        for group, required in sorted(groups.items())
-    ]}
-
-
 def selection_policy(manifest: dict[str, Any]) -> dict[str, Any]:
     policy = manifest.get("policy", {})
     return {key: policy.get(key, default) for key, default in (
@@ -261,39 +249,24 @@ def audit_execution(manifests: list[dict[str, Any]], reports: list[dict[str, Any
 
 
 def audit(expected: dict[str, Any], shards: list[dict[str, Any]], *,
-          test_plan: dict[str, Any] | None = None, timings: list[dict[str, Any]] | None = None) -> None:
-    wanted = set(selected(expected))
+          test_plan: dict[str, Any], timings: list[dict[str, Any]]) -> None:
+    validate_plan(expected, test_plan)
+    assignments = {item["index"]: item["nodeids"] for item in test_plan["shards"]}
     definitions = inventory(expected)
-    if test_plan is not None:
-        validate_plan(expected, test_plan)
-        if len(shards) != test_plan["shard_count"]:
-            raise ValueError("Missing or duplicate shard manifests")
-    indexes: set[int] = set()
+    plan_id = digest(test_plan)
     for shard in shards:
-        if (test_plan is not None or "collected" in shard) and inventory(shard) != definitions:
+        if inventory(shard) != definitions:
             raise ValueError("Shard collected different identities or capability declarations")
-        if test_plan is not None:
-            index = shard.get("shard")
-            if type(index) is not int or index in indexes or not 1 <= index <= test_plan["shard_count"]:
-                raise ValueError("Unexpected or duplicate execution shard index")
-            indexes.add(index)
-            if shard.get("plan_sha256") != digest(test_plan) or selection_policy(shard) != selection_policy(expected):
-                raise ValueError("Shard plan identity or selection policy differs from inventory")
-            if sorted(shard["selected"]) != test_plan["shards"][index - 1]["nodeids"]:
-                raise ValueError("Shard selected tests outside its planned assignment")
-        elif "policy" in expected:
-            policy = expected["policy"]
-            actual = shard.get("policy", {})
-            if any(actual.get(key) != policy[key] for key in ("docker", "external", "expression")):
-                raise ValueError("Shard capability selection policy differs from inventory")
-            group = actual.get("group")
-            if group is None or any(definitions[nodeid]["group"] != group for nodeid in shard["selected"] if nodeid in definitions):
-                raise ValueError("Shard selected tests outside its declared group")
-    exact_union(wanted, [nodeid for shard in shards for nodeid in shard["selected"]])
-    if test_plan is not None and timings is None:
-        raise ValueError("Planned shards require execution timing reports")
-    if timings is not None:
-        audit_execution(shards, timings)
+        if shard.get("plan_sha256") != plan_id or selection_policy(shard) != selection_policy(expected):
+            raise ValueError("Shard plan identity or selection policy differs from inventory")
+        index = shard.get("shard")
+        if type(index) is not int or index not in assignments:
+            raise ValueError("Unexpected or duplicate execution shard index")
+        if sorted(shard["selected"]) != assignments.pop(index):
+            raise ValueError("Shard selected tests outside its planned assignment")
+    if assignments:
+        raise ValueError("Missing shard manifests")
+    audit_execution(shards, timings)
 
 
 def measured_weights(expected: dict[str, Any], shards: list[dict[str, Any]],
@@ -316,34 +289,19 @@ def measured_weights(expected: dict[str, Any], shards: list[dict[str, Any]],
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=("matrix", "plan", "audit"))
     parser.add_argument("manifest", type=Path)
-    parser.add_argument("shards", nargs="*", type=Path)
-    parser.add_argument("--weights", type=Path)
+    parser.add_argument("--weights", type=Path, required=True)
     parser.add_argument("--history", type=Path)
     parser.add_argument("--target-seconds", type=float, default=300)
     parser.add_argument("--max-shards", type=int, default=32)
-    parser.add_argument("--output", type=Path)
-    parser.add_argument("--plan", type=Path)
-    parser.add_argument("--timings", nargs="+", type=Path)
+    parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    expected = json.loads(args.manifest.read_text())
-    if args.command == "matrix":
-        print(json.dumps(matrix(expected), separators=(",", ":")))
-    elif args.command == "plan":
-        if args.weights is None or args.output is None:
-            parser.error("plan requires --weights and --output")
-        history = json.loads(args.history.read_text()) if args.history else None
-        value = plan(expected, json.loads(args.weights.read_text()), target_seconds=args.target_seconds,
-                     max_shards=args.max_shards, history=history)
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(value, indent=2) + "\n")
-        print(json.dumps(plan_matrix(value), separators=(",", ":")))
-    else:
-        audit(expected, [json.loads(path.read_text()) for path in args.shards],
-              test_plan=json.loads(args.plan.read_text()) if args.plan else None,
-              timings=[json.loads(path.read_text()) for path in args.timings] if args.timings else None)
-        print(f"Verified {len(selected(expected))} selected test identities across {len(args.shards)} shards")
+    history = json.loads(args.history.read_text()) if args.history else None
+    value = plan(json.loads(args.manifest.read_text()), json.loads(args.weights.read_text()),
+                 target_seconds=args.target_seconds, max_shards=args.max_shards, history=history)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(value, indent=2) + "\n")
+    print(json.dumps(plan_matrix(value), separators=(",", ":")))
 
 
 if __name__ == "__main__":

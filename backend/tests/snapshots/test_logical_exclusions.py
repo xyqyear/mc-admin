@@ -290,9 +290,36 @@ async def test_current_rules_do_not_hide_existing_snapshot_history(case):
     assert source_id in {
         source.id for source in await case.snapshots.list_snapshots(path_filter=target)
     }
-    assert source_id in {
-        source.id for source in await case.snapshots.find_snapshots_covering([target])
-    }
     with pytest.raises(TargetIgnoredError):
         await case.commands.restore(scope, source_id, 1)
     assert target.read_text() == "source"
+
+
+async def test_file_candidates_cover_every_selected_path_and_respect_recorded_exclusions(case):
+    root = case.data / "world"
+    nether = root / "DIM-1"
+    nether.mkdir(parents=True)
+    first, second = root / "a", nether / "b"
+    first.write_text("overworld")
+    second.write_text("nether")
+    full = await case.client.backup([root])
+    partial = await case.client.backup([root], excludes=[str(nether)])
+    incomplete = await case.client.backup([first])
+    latest = await case.client.backup([first, second])
+
+    selected = PathsScope(server_id="survival", paths=("world/a", "world/DIM-1/b"))
+    candidates = await case.commands.eligible(selected)
+    assert [row.id for row in candidates] == [
+        row.id for row in await case.client.list_snapshots() if row.id != incomplete.id
+    ]
+    assert {row.id: row.skipped_paths for row in candidates} == {
+        full.id: [], partial.id: [str(second)], latest.id: [],
+    }
+    for path, expected in (
+        (root, {full.id, partial.id}),
+        (first, {full.id, partial.id, latest.id, incomplete.id}),
+        (nether, {full.id}),
+        (second, {full.id, latest.id}),
+    ):
+        rows = await case.snapshots.list_snapshots(path_filter=path)
+        assert {row.id for row in rows} == expected

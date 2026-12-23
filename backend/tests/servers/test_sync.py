@@ -72,7 +72,7 @@ async def test_db(db_session_factory):
 
 
 @pytest.fixture
-def test_client(temp_server_path, test_db):
+def test_client(temp_server_path, test_db, durable_tasks):
 
     real_mc_manager = DockerMCManager(temp_server_path)
     patches = [
@@ -82,7 +82,6 @@ def test_client(temp_server_path, test_db):
         patch("app.servers.port_utils.get_system_used_ports", return_value=set()),
         patch.object(current_runtime().log_monitor, 'start_server', new_callable=AsyncMock),
         patch.object(current_runtime().log_monitor, 'stop_watching', new_callable=AsyncMock),
-        patch.object(current_runtime().dns_manager, 'update', new_callable=AsyncMock),
         patch.object(current_runtime().dns_manager, 'update', new_callable=AsyncMock),
         patch(
             "app.minecraft.instance.MCInstance.created",

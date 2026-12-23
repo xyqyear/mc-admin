@@ -52,8 +52,8 @@ class CronJobResponse(BaseModel):
     execution_count: int
     is_system: bool
     status: str
-    registration_status: RegistrationStatus = "pending"
-    registration_error: str | None = None
+    registration_status: RegistrationStatus
+    registration_error: str | None
     created_at: datetime
     updated_at: datetime
     managed_purpose: str | None = None

@@ -88,7 +88,7 @@ async def test_snapshot_targets_distinguish_online_files_and_worlds(manager, tmp
 
 @pytest.mark.parametrize("action", ["start", "up", "restart"])
 async def test_server_cannot_start_during_world_maintenance(
-    manager, monkeypatch, action, isolated_runtime, database):
+    manager, monkeypatch, action, isolated_runtime, durable_tasks):
     monkeypatch.setattr(isolated_runtime.settings, "server_path", manager.get_instance("one").project.parent)
     async with isolated_runtime.database.session_factory() as session:
         session.add(Server(server_id="one"))
